@@ -1,0 +1,150 @@
+name: Publish
+
+# 一次触发产出全部发布物：wheel + sdist（PyPI）+ GitHub Release 草稿附件。
+# 两种触发方式：推送 kaa-v* tag 自动发布全部目标；手动触发可取消勾选，方便只构建、只发其一。
+# 版本号唯一来源是 pyproject.toml 的 [project].version，tag 必须严格等于 kaa-v<版本>。
+on:
+  workflow_dispatch:
+    inputs:
+      publish_pypi:
+        description: '发布 wheel/sdist 到 PyPI'
+        type: boolean
+        default: true
+      publish_release:
+        description: '创建 GitHub Release（草稿，附构建产物）'
+        type: boolean
+        default: true
+  push:
+    tags:
+      - 'kaa-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  # 本体 wheel 依赖两个生成物：kaa/metadata.py（CHANGELOG 内嵌）与
+  # kaa/tasks/R.py（精灵资源代码），二者都不在版本控制里，必须在构建前生成。
+  build:
+    name: Build wheel + sdist
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # 版本号/发布说明都依赖完整历史与全部 tag
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      - name: Install dependencies
+        # make_resources.py 依赖 kotonebot.devtools.resgen，来自 dev extra
+        run: uv sync --extra dev
+
+      # tag 与 pyproject 版本不一致时立刻失败，避免把错误版本推上 PyPI
+      - name: Verify tag matches project version
+        if: github.event_name == 'push'
+        run: uv run python tools/release_notes.py check-tag --actual "${{ github.ref_name }}"
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = uv run python tools/release_notes.py version
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version" -Encoding utf8
+          Write-Host "version=$version"
+
+      - name: Generate metadata
+        run: uv run python tools/generate_metadata.py
+
+      - name: Generate resources
+        run: uv run python tools/make_resources.py -p --ide vscode
+
+      - name: Build distributions
+        run: uv build
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/*
+          if-no-files-found: error
+
+  # PyPI 发布必须在 Linux 上：pypa/gh-action-pypi-publish 是 Docker action，
+  # 在非 GNU/Linux 环境会直接失败。
+  publish-pypi:
+    name: Publish to PyPI
+    needs: build
+    # tag push 事件没有 inputs，需显式放行；手动触发时仍按勾选决定。
+    if: github.event_name == 'push' || inputs.publish_pypi
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  # Release 说明文本复用 tools/release_notes.py：CHANGELOG 对应段落 + 完整历史 + 下载说明
+  release:
+    name: Draft GitHub release
+    needs: build
+    # tag push 事件没有 inputs，需显式放行；手动触发时仍按勾选决定。
+    if: github.event_name == 'push' || inputs.publish_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # release_notes.py 需要 tag 与提交历史来生成「完整历史」一节
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Generate release body
+        run: python tools/release_notes.py body --output "$RUNNER_TEMP/release-body.md"
+
+      - name: Ensure release does not already exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: kaa-v${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists; tag a new version or delete the old release first." >&2
+            exit 1
+          fi
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: kaa-v${{ needs.build.outputs.version }}
+        run: |
+          gh release create "$TAG" \
+            dist/* \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/release-body.md"
