@@ -22,7 +22,6 @@ from kaa.application.ui.controllers import (
 )
 from kaa.application.ui.controllers.game_data_controller import GameDataUpdateController
 from kaa.application.ui.controllers.preferences_controller import PreferencesController
-from kaa.application.ui.controllers.debug_inspector_controller import DebugInspectorController
 from kaa.application.ui.controllers.telemetry_consent_controller import TelemetryConsentController
 from kaa.application.ui.controllers.notice_backend import NoticeBackend
 from kaa.application.ui.controllers.schedule_controller import ScheduleController
@@ -483,9 +482,6 @@ def main() -> None:
     engine.rootContext().setContextProperty("PreferencesController", prefs_ctrl)
     engine.rootContext().setContextProperty("GameDataCtrl", game_data_ctrl)
     engine.rootContext().setContextProperty("TelemetryConsentController", telemetry_consent_ctrl)
-
-    debug_inspector = DebugInspectorController()
-    engine.rootContext().setContextProperty("DebugInspector", debug_inspector)
 
     # ── 定时任务调度 ──────────────────────────────────────────────
     schedule_ctrl = ScheduleController()

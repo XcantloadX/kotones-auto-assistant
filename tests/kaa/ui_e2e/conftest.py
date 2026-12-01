@@ -687,7 +687,6 @@ def _install_production_context(engine: QQmlApplicationEngine) -> None:
         "TelemetryConsentController": DummyController(),
         "ProfileStore": _FakeProfileStore(),
         "Notice": DummyController(),
-        "DebugInspector": DummyController(),
         "maxHoverBridge": DummyController(),
         "tabBarBridge": DummyController(),
         "windowStateBridge": DummyController(),

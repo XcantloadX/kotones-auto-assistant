@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components/form"
-import "../../dialogs"
 
 // 杂项设置：闲置挂机 / 调试
 Item {
@@ -97,22 +96,7 @@ Item {
                     field: "card_select"
                     label: "跟踪选卡识别"
                 }
-
-                RowLayout {
-                    spacing: 8
-
-                    Button {
-                        text: "Inspect 授業"
-                        onClicked: schoolEventInspector.open()
-                    }
-                }
             }
-
-            SchoolEventInspectorDialog {
-                id: schoolEventInspector
-                debugInspectorCtrl: DebugInspector
-            }
-
         }
     }
 }

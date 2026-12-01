@@ -108,8 +108,6 @@ def _props(path: str) -> dict[str, object]:
                 "tests.kaa.ui_e2e.conftest", fromlist=["FakeUpdateController"]
             ).FakeUpdateController()
         }
-    if path == "dialogs/SchoolEventInspectorDialog.qml":
-        return {"debugInspectorCtrl": DummyController()}
     if path == "dialogs/ScheduleManagerDialog.qml":
         return {}  # No required properties; uses context properties
     if path == "components/form/HotkeyField.qml":

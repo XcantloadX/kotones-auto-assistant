@@ -14,7 +14,6 @@ from .feedback_controller import FeedbackController
 from .app_theme_controller import AppThemeController
 from .notice_backend import NoticeBackend
 from .preferences_controller import PreferencesController
-from .debug_inspector_controller import DebugInspectorController
 from .telemetry_consent_controller import TelemetryConsentController
 
 __all__ = [
@@ -30,6 +29,5 @@ __all__ = [
     "AppThemeController",
     "NoticeBackend",
     "PreferencesController",
-    "DebugInspectorController",
     "TelemetryConsentController",
 ]
