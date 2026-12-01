@@ -31,7 +31,7 @@ ApplicationWindow {
     // ── Per-tab 数据模型 ──────────────────────────────────────────
     property var tabList: []
     property int activeTabIndex: 0
-    property string fullscreenMode: ""  // "", "preferences", "skillCardBrowser"
+    property string fullscreenMode: ""  // "", "preferences"
     property int _prevTitleBarIndex: 0
     property bool allowImmediateClose: false
     property var activeSettingsCtrl: null
@@ -340,7 +340,6 @@ ApplicationWindow {
         settingsCtrl: window.activeSettingsCtrl
         produceCtrl: window.activeProduceCtrl
         prefsCtrl: PreferencesController
-        onFullscreenModeRequested: window.enterFullscreenMode(mode)
     }
 
     // ── 主内容区（Splash 隐藏后显示） ──────────────────────────
@@ -403,12 +402,6 @@ ApplicationWindow {
                     anchors.fill: parent
                     visible: window.fullscreenMode === "preferences"
                     prefsCtrl: PreferencesController
-                }
-
-                SkillCardBrowserPage {
-                    anchors.fill: parent
-                    visible: window.fullscreenMode === "skillCardBrowser"
-                    browserCtrl: SkillCardBrowserController
                 }
             }
         }

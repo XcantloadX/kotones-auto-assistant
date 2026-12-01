@@ -5,7 +5,6 @@ from typing import cast
 from PySide6.QtTest import QTest
 from PySide6.QtQml import QQmlApplicationEngine
 from .conftest import (
-    FakeBrowserController,
     FakeDialog,
     FakeLogBridge,
     FakeProduceController,
@@ -74,29 +73,6 @@ def test_update_page_error_state(qml_engine: QQmlApplicationEngine) -> None:
     assert page.property("errorMessage") == "网络错误"
     assert page.property("statusMessage") == ""
 
-
-def test_skill_card_browser_initializes_and_switches_view(qml_engine: QQmlApplicationEngine) -> None:
-    ctrl = FakeBrowserController()
-    page = load_qml(qml_engine, "pages/SkillCardBrowserPage.qml", {"browserCtrl": ctrl})
-    assert "ensureLoaded" in ctrl.calls
-    assert page.property("_viewMode") == "list"
-    page.setProperty("_viewMode", "grid")
-    assert page.property("_viewMode") == "grid"
-    cast(Callable[[str], None], getattr(page, "_setViewMode"))("list")
-    assert page.property("_viewMode") == "list"
-
-
-def test_skill_card_browser_filter_contract(qml_engine: QQmlApplicationEngine) -> None:
-    ctrl = FakeBrowserController()
-    page = load_qml(qml_engine, "pages/SkillCardBrowserPage.qml", {"browserCtrl": ctrl})
-    cast(Callable[[], None], getattr(page, "_pushFilter"))()
-    QTest.qWait(220)
-    assert any(c[0] == "applyFilter" for c in ctrl.calls if isinstance(c, tuple))
-    toggle_map = cast(Callable[[object, str], object], getattr(page, "_toggleMap"))
-    result = qml_variant(toggle_map({}, "Ssr"))
-    result_map = cast(dict[str, object], result)
-    assert result_map["Ssr"] is True
-    assert qml_variant(toggle_map(result, "Ssr")) == {}
 
 
 def test_produce_page_core_state_and_helpers(qml_engine: QQmlApplicationEngine) -> None:

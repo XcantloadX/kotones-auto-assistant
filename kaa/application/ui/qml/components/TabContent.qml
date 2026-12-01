@@ -58,7 +58,6 @@ Item {
                 id: settingsPage
                 settingsCtrl: root.settingsCtrl
                 runCtrl: root.runCtrl
-                navigation: root.navigation
             }
             ProducePage  { id: producePage;   produceCtrl: root.produceCtrl }
             UpdatePage   { id: updatePage;    updateCtrl: root.updateCtrl }

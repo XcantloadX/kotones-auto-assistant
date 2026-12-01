@@ -23,7 +23,6 @@ from kaa.application.ui.controllers import (
 from kaa.application.ui.controllers.game_data_controller import GameDataUpdateController
 from kaa.application.ui.controllers.preferences_controller import PreferencesController
 from kaa.application.ui.controllers.debug_inspector_controller import DebugInspectorController
-from kaa.application.ui.controllers.skill_card_browser_controller import SkillCardBrowserController
 from kaa.application.ui.controllers.telemetry_consent_controller import TelemetryConsentController
 from kaa.application.ui.controllers.notice_backend import NoticeBackend
 from kaa.application.ui.controllers.schedule_controller import ScheduleController
@@ -435,7 +434,6 @@ def main() -> None:
     notice = NoticeBackend()
     app_theme = AppThemeController()
     prefs_ctrl = PreferencesController()
-    skill_card_browser_ctrl = SkillCardBrowserController()
     telemetry_consent_ctrl = TelemetryConsentController()
     hotkey_mgr = HotkeyManager(
         request_stop=lambda: _hotkey_stop(tab_manager),
@@ -483,7 +481,6 @@ def main() -> None:
 
     engine.rootContext().setContextProperty("AppThemeController", app_theme)
     engine.rootContext().setContextProperty("PreferencesController", prefs_ctrl)
-    engine.rootContext().setContextProperty("SkillCardBrowserController", skill_card_browser_ctrl)
     engine.rootContext().setContextProperty("GameDataCtrl", game_data_ctrl)
     engine.rootContext().setContextProperty("TelemetryConsentController", telemetry_consent_ctrl)
 

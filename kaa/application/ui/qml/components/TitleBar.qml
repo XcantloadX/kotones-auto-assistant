@@ -15,7 +15,7 @@ Item {
     required property var configManagerDialog
 
     readonly property int currentIndex: tabStrip.currentIndex
-    property string fullscreenMode: ""  // "", "preferences", "skillCardBrowser"
+    property string fullscreenMode: ""  // "", "preferences"
 
     function setCurrentIndex(index) {
         tabStrip.currentIndex = index
