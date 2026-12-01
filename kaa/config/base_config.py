@@ -8,8 +8,6 @@ class MuMu12V5Device(BaseModel):
     type: Literal['mumu12v5']
     instance_id: str | None = None
     """模拟器实例 ID。"""
-    mumu_background_mode: bool = False
-    """MuMu12 模拟器后台保活模式"""
     check_and_start: bool = False
     """启动脚本时，若模拟器未运行则自动启动（通过 MuMu SDK）。"""
 
@@ -37,13 +35,6 @@ class DmmDevice(BaseModel):
     """DMM 可执行文件路径"""
     emulator_args: str = ""
     """启动时的命令行参数"""
-    cursor_wait_speed: float = -1
-    """
-    使用 DMM 版后台挂机功能时，在点击前会尝试等待光标静止，以避免发生点击偏移。
-    此项规定了速度小于多少时认为光标静止，单位为像素/秒。
-
-    -1 表示使用内置默认值，0 表示禁用该功能。
-    """
 
 
 class PlayCoverDevice(BaseModel):
@@ -108,9 +99,9 @@ class BackendConfig(BaseModel):
     """设备生命周期配置。"""
     connection: DeviceConnection = Field(default_factory=lambda: TcpConnection(type='tcp'))
     """ADB 连接配置。"""
-    screenshot_impl: Literal['adb', 'uiautomator2', 'nemu_ipc', 'windows_native', 'windows_background', 'macos'] = 'adb'
+    screenshot_impl: Literal['auto', 'nemu_ipc', 'windows_native', 'windows_background', 'windows_background_cursor', 'macos'] = 'auto'
     """
-    截图方法。暂时推荐使用【adb】截图方式。
+    截图方法。默认使用【自动】，由 MaaFramework 选择最快的截图与输入方式。
 
     """
     target_screenshot_interval: float | None = None

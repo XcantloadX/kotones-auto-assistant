@@ -15,9 +15,6 @@ QML_ROOTS = [
     "FluentIcons.qml",
     "LoadingOverlay.qml",
     "SplashOverlay.qml",
-    "components/CostNumberIcon.qml",
-    "components/EffectDescription.qml",
-    "components/ExamEffectIcon.qml",
     "components/FluentIcon.qml",
     "components/FormField.qml",
     "components/HelpTip.qml",
@@ -26,7 +23,6 @@ QML_ROOTS = [
     "components/PageContainer.qml",
     "components/PageHeader.qml",
     "components/SideNavigationBar.qml",
-    "components/SkillCardIcon.qml",
     "components/TabContent.qml",
     "components/TabStrip.qml",
     "components/TitleBar.qml",
@@ -58,7 +54,6 @@ QML_ROOTS = [
     "pages/PreferencesPage.qml",
     "pages/ProducePage.qml",
     "pages/SettingsPage.qml",
-    "pages/SkillCardBrowserPage.qml",
     "pages/TaskPage.qml",
     "pages/UpdatePage.qml",
     "pages/sections/DailySection.qml",
@@ -107,20 +102,12 @@ def _props(path: str) -> dict[str, object]:
                 "tests.kaa.ui_e2e.conftest", fromlist=["FakeLogBridge"]
             ).FakeLogBridge()
         }
-    if path == "pages/SkillCardBrowserPage.qml":
-        return {
-            "browserCtrl": __import__(
-                "tests.kaa.ui_e2e.conftest", fromlist=["FakeBrowserController"]
-            ).FakeBrowserController()
-        }
     if path == "pages/UpdatePage.qml":
         return {
             "updateCtrl": __import__(
                 "tests.kaa.ui_e2e.conftest", fromlist=["FakeUpdateController"]
             ).FakeUpdateController()
         }
-    if path == "dialogs/SchoolEventInspectorDialog.qml":
-        return {"debugInspectorCtrl": DummyController()}
     if path == "dialogs/ScheduleManagerDialog.qml":
         return {}  # No required properties; uses context properties
     if path == "components/form/HotkeyField.qml":

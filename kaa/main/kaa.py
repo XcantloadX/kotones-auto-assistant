@@ -7,12 +7,12 @@ from collections.abc import Callable, Iterable
 
 from kotonebot.core.bot import BotContext, KotoneBot
 from kotonebot.backend.context import Task, get_context
-from kotonebot.client.device import Device, WindowsDevice
+from kotonebot.client.device import Device
 from kotonebot.client.host import (
     LeidianHost, Mumu12Instance,
     LeidianInstance, CustomInstance
 )
-from kotonebot.client.host.mumu12_host import Mumu12V5Host, MuMu12HostConfig
+from kotonebot.client.host.mumu12_host import Mumu12V5Host
 from kotonebot.client.host.protocol import Instance, AdbHostConfig
 from kaa.config.schema import KaaConfig
 from kaa.config import upgrade_config
@@ -20,7 +20,7 @@ from kaa.config import manager as config_manager
 from kotonebot.primitives.geometry import Size
 from kotonebot.util import is_windows
 from kaa.errors import ElevationRequiredError, WindowsOnlyError
-from kaa.constants import GAME_PACKAGE_NAME, PLAYCOVER_BUNDLE_ID
+from kaa.constants import PLAYCOVER_BUNDLE_ID
 
 from ..kaa_context import _set_instance
 from kaa.tasks import POST_TASK_REGISTRY, TASK_REGISTRY
@@ -222,7 +222,7 @@ class KaaDeviceFactory:
         """
         创建设备。
         """
-        from kaa.config.base_config import MuMu12V5Device, DmmDevice  # noqa: PLC0415
+        from kaa.config.base_config import MuMu12V5Device  # noqa: PLC0415
         impl_name = config.backend.screenshot_impl
         lc = config.backend.lifecycle
 
@@ -230,43 +230,45 @@ class KaaDeviceFactory:
             return instance.create_device()
 
         if DmmInstance and isinstance(instance, DmmInstance):
+            from kaa.config.base_config import DmmDevice  # noqa: PLC0415
             assert isinstance(lc, DmmDevice)
-            d = WindowsDevice()
+            from kotonebot.client.host.protocol import MaaWin32HostConfig  # noqa: PLC0415
+            from kotonebot.interop.window import WindowQuery  # noqa: PLC0415
+            query = WindowQuery(title='gakumas')
             if impl_name == 'windows_native':
-                from kotonebot.client.implements.windows import WindowsNativeImpl
-                from kotonebot.interop.window import WindowQuery
-                impl = WindowsNativeImpl(device=d, window_query=WindowQuery(title='gakumas'))
-                d.setup(screenshot=impl, touch=impl)
+                # 前台挂机：GDI/DXGI 截图 + 抢占式前台输入，要求窗口保持可见。
+                host_conf = MaaWin32HostConfig.foreground(window_query=query)
             elif impl_name == 'windows_background':
-                from kotonebot.client.implements.windows.send_message import SendMessageImpl
-                from kotonebot.client.implements.windows.print_window import PrintWindowImpl
-                from kotonebot.interop.window import WindowQuery
-                query = WindowQuery(title='gakumas')
-                d.setup(
-                    screenshot=PrintWindowImpl(d, query),
-                    touch=SendMessageImpl(d, query, wait_cursor_idle=lc.cursor_wait_speed),
+                # 后台挂机（窗口）：Maa SendMessage 输入，不抢焦点。
+                from kotonebot.client.implements import MaaWin32InputMethodEnum  # noqa: PLC0415
+                host_conf = MaaWin32HostConfig(
+                    window_query=query,
+                    mouse_method=MaaWin32InputMethodEnum.SendMessageWithWindowPos,
+                    keyboard_method=MaaWin32InputMethodEnum.SendMessage,
+                )
+            elif impl_name == 'windows_background_cursor':
+                # 后台挂机（鼠标）：Maa SendMessage 输入（携带光标位置），不抢焦点。
+                from kotonebot.client.implements import MaaWin32InputMethodEnum  # noqa: PLC0415
+                host_conf = MaaWin32HostConfig(
+                    window_query=query,
+                    mouse_method=MaaWin32InputMethodEnum.SendMessageWithCursorPos,
+                    keyboard_method=MaaWin32InputMethodEnum.SendMessage,
                 )
             else:
                 raise ValueError(f"Impl of '{impl_name}' is not supported on DMM.")
-            return d
+            return instance.create_device('maa_win32', host_conf)
 
         elif isinstance(instance, (CustomInstance, Mumu12Instance, LeidianInstance)):
             if impl_name == 'nemu_ipc' and isinstance(instance, Mumu12Instance):
                 assert isinstance(lc, MuMu12V5Device)
-                timeout = 180
-                args = {}
-                if lc.mumu_background_mode:
-                    args = {
-                        "display_id": None,
-                        "target_package_name": GAME_PACKAGE_NAME,
-                        "app_index": 0
-                    }
-                host_conf = MuMu12HostConfig(timeout=timeout, **args)
-                return instance.create_device(cast(Any, impl_name), host_conf)
-
-            elif impl_name in ['adb', 'uiautomator2']:
                 host_conf = AdbHostConfig(timeout=180)
                 return instance.create_device(cast(Any, impl_name), host_conf)
+
+            elif impl_name == 'auto':
+                # 自动：Maa adb backend，截图/输入方式由 Maa Toolkit 自动选择。
+                from kotonebot.client.host.protocol import MaaAdbHostConfig  # noqa: PLC0415
+                host_conf = MaaAdbHostConfig(timeout=180)
+                return instance.create_device('maa_adb', host_conf)
             else:
                 raise ValueError(f"{lc.type} backend does not support implementation '{impl_name}'")
         else:
@@ -367,43 +369,43 @@ class Kaa(KotoneBot):
             # 启动时预检：截图验证窗口分辨率可缩放，不兼容则友好提示并阻止任务启动。
             self._preflight_resolution(device)
 
-            # 后台录屏
-            try:
-                from kaa.util.screen_recorder import ScreenRecorder  # noqa: PLC0415
-            except ImportError as e:
-                logger.warning(
-                    'Screen recorder unavailable (%s). Continuing without crash video.',
-                    e,
-                )
-                self._recorder = None
-                return
-            flow = None
-            running_ctx = get_context()
-            if running_ctx is not None:
-                flow = running_ctx.vars.flow
-            if flow is None:
-                logger.warning('FlowController unavailable, screen recorder pause detection disabled.')
-                recorder = ScreenRecorder(device)
-            else:
-                recorder = ScreenRecorder(device, is_paused=lambda: flow.is_paused)
-            self._recorder = recorder
-
-            def _on_recorder_started() -> None:
-                self.events.started -= _on_recorder_started
-                try:
-                    recorder.start()
-                except Exception:
-                    logger.exception('Failed to start screen recorder.')
-
-            def _on_recorder_stopped(reason, exc) -> None:
-                self.events.stopped -= _on_recorder_stopped
-                try:
-                    recorder.stop()
-                except Exception:
-                    logger.exception('Failed to stop screen recorder.')
-
-            self.events.started += _on_recorder_started
-            self.events.stopped += _on_recorder_stopped
+            # # 后台录屏
+            # try:
+            #     from kaa.util.screen_recorder import ScreenRecorder  # noqa: PLC0415
+            # except ImportError as e:
+            #     logger.warning(
+            #         'Screen recorder unavailable (%s). Continuing without crash video.',
+            #         e,
+            #     )
+            #     self._recorder = None
+            #     return
+            # flow = None
+            # running_ctx = get_context()
+            # if running_ctx is not None:
+            #     flow = running_ctx.vars.flow
+            # if flow is None:
+            #     logger.warning('FlowController unavailable, screen recorder pause detection disabled.')
+            #     recorder = ScreenRecorder(device)
+            # else:
+            #     recorder = ScreenRecorder(device, is_paused=lambda: flow.is_paused)
+            # self._recorder = recorder
+            #
+            # def _on_recorder_started() -> None:
+            #     self.events.started -= _on_recorder_started
+            #     try:
+            #         recorder.start()
+            #     except Exception:
+            #         logger.exception('Failed to start screen recorder.')
+            #
+            # def _on_recorder_stopped(reason, exc) -> None:
+            #     self.events.stopped -= _on_recorder_stopped
+            #     try:
+            #         recorder.stop()
+            #     except Exception:
+            #         logger.exception('Failed to stop screen recorder.')
+            #
+            # self.events.started += _on_recorder_started
+            # self.events.stopped += _on_recorder_stopped
         except BaseException as e:
             # Runner 线程初始化期错误统一经 handler 处理（日志+弹窗+Sentry），避免裸 threading堆栈
             # 去重由 handler 内部 _handled_ids 保证与外层 run 守卫不重复

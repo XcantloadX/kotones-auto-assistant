@@ -34,6 +34,15 @@ def _write_config(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=4), encoding='utf-8')
 
 
+def _read_profile_json(path: Path) -> dict | None:
+    """读取 profile JSON，无法读取或解析时记录警告并返回 None。"""
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+        logger.warning("Skipping unreadable profile %s: %s", path, e)
+        return None
+
+
 # ---------------------------------------------------------------------------
 # V1 → V2：PIdol 字符串列表 → 整数枚举
 # ---------------------------------------------------------------------------
@@ -601,8 +610,13 @@ class ProfileV7ToV8(MigrationStep):
                     encoding='utf-8',
                 )
 
-        # 将原文件重命名为 .bak
-        path.rename(ctx.config_dir / 'config.json.bak')
+        # 将原文件重命名为 .bak（若已存在则追加序号，避免 Windows 上 FileExistsError）
+        backup_path = ctx.config_dir / 'config.json.bak'
+        index = 1
+        while backup_path.exists():
+            backup_path = ctx.config_dir / f'config.json.bak.{index}'
+            index += 1
+        path.rename(backup_path)
 
         ctx.messages.append(MigrationMessage(
             text=f"配置已迁移为多文件格式，共迁移 {len(user_configs)} 个 profile",
@@ -661,7 +675,9 @@ class ProfileV8ToV9(MigrationStep):
         if not profiles_dir.exists():
             return False
         for f in profiles_dir.glob('*.json'):
-            data = json.loads(f.read_text(encoding='utf-8'))
+            data = _read_profile_json(f)
+            if data is None:
+                continue
             if data.get('version', 0) < 9:
                 return True
         return False
@@ -672,7 +688,9 @@ class ProfileV8ToV9(MigrationStep):
             return
         migrated: list[str] = []
         for f in profiles_dir.glob('*.json'):
-            data = json.loads(f.read_text(encoding='utf-8'))
+            data = _read_profile_json(f)
+            if data is None:
+                continue
             if data.get('version', 0) >= 9:
                 continue
 
@@ -775,7 +793,9 @@ class ProfileV9ToV10(MigrationStep):
         if not profiles_dir.exists():
             return False
         for f in profiles_dir.glob('*.json'):
-            data = json.loads(f.read_text(encoding='utf-8'))
+            data = _read_profile_json(f)
+            if data is None:
+                continue
             if data.get('version', 0) < 10:
                 return True
         return False
@@ -786,7 +806,9 @@ class ProfileV9ToV10(MigrationStep):
             return
         migrated: list[str] = []
         for f in profiles_dir.glob('*.json'):
-            data = json.loads(f.read_text(encoding='utf-8'))
+            data = _read_profile_json(f)
+            if data is None:
+                continue
             if data.get('version', 0) >= 10:
                 continue
 
@@ -825,7 +847,9 @@ class ProfileV10ToV11(MigrationStep):
         if not profiles_dir.exists():
             return False
         for f in profiles_dir.glob('*.json'):
-            data = json.loads(f.read_text(encoding='utf-8'))
+            data = _read_profile_json(f)
+            if data is None:
+                continue
             if data.get('version', 0) < 11:
                 return True
         return False
@@ -836,7 +860,9 @@ class ProfileV10ToV11(MigrationStep):
             return
         migrated: list[str] = []
         for f in profiles_dir.glob('*.json'):
-            data = json.loads(f.read_text(encoding='utf-8'))
+            data = _read_profile_json(f)
+            if data is None:
+                continue
             if data.get('version', 0) >= 11:
                 continue
 
@@ -1126,7 +1152,61 @@ class ProfileV14ToV15(MigrationStep):
             ))
 
 
-LATEST_VERSION: int = 15
+class ProfileV15ToV16(MigrationStep):
+    """对齐 MaaFramework 控制器迁移。
+
+    - 删除 ``backend.lifecycle.mumu_background_mode``：Maa 控制器不支持按虚拟屏定位，
+      该模式已无对应实现。
+    - 将 ``backend.screenshot_impl`` 为 ``uiautomator2`` 或 ``adb`` 的配置改为 ``auto``：
+      这两种实现已随 MaaFramework 迁移移除，``auto`` 即 Maa ADB 后端。
+    """
+
+    def check_needed(self, ctx: MigrationContext) -> bool:
+        profiles_dir = ctx.config_dir / 'profiles'
+        if not profiles_dir.exists():
+            return False
+        for f in profiles_dir.glob('*.json'):
+            try:
+                data = json.loads(f.read_text(encoding='utf-8'))
+            except Exception:
+                continue
+            if data.get('version', 0) < 16:
+                return True
+        return False
+
+    def apply(self, ctx: MigrationContext) -> None:
+        profiles_dir = ctx.config_dir / 'profiles'
+        if not profiles_dir.exists():
+            return
+        cleaned = 0
+        for f in profiles_dir.glob('*.json'):
+            try:
+                data = json.loads(f.read_text(encoding='utf-8'))
+            except Exception:
+                continue
+            if data.get('version', 0) >= 16:
+                continue
+            backend = data.get('backend', {})
+            lifecycle = backend.get('lifecycle', {})
+            if 'mumu_background_mode' in lifecycle:
+                del lifecycle['mumu_background_mode']
+                backend['lifecycle'] = lifecycle
+                data['backend'] = backend
+            if backend.get('screenshot_impl') in ('uiautomator2', 'adb'):
+                backend['screenshot_impl'] = 'auto'
+                data['backend'] = backend
+                cleaned += 1
+            data['version'] = 16
+            f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        if cleaned:
+            ctx.messages.append(MigrationMessage(
+                text="已自动迁移到新的控制方式。",
+                old_version='v15',
+                new_version='v16',
+            ))
+
+
+LATEST_VERSION: int = 16
 
 profile_migration_chain = MigrationChain(steps=[
     ProfileV1ToV2(),
@@ -1144,6 +1224,7 @@ profile_migration_chain = MigrationChain(steps=[
     ProfileV12ToV13(),
     ProfileV13ToV14(),
     ProfileV14ToV15(),
+    ProfileV15ToV16(),
 ])
 
 

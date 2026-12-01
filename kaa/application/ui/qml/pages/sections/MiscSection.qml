@@ -2,14 +2,12 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components/form"
-import "../../dialogs"
 
 // 杂项设置：闲置挂机 / 调试
 Item {
     id: root
     property var settingsCtrl
     property var errors: ({})
-    property var navigation: null
 
     readonly property var _idle:      settingsCtrl?.config?.profile?.idle     ?? {}
     readonly property var _trace:     settingsCtrl?.config?.profile?.trace    ?? {}
@@ -98,33 +96,7 @@ Item {
                     field: "card_select"
                     label: "跟踪选卡识别"
                 }
-
-                RowLayout {
-                    spacing: 8
-
-                    Button {
-                        text: "技能卡图鉴"
-                        onClicked: {
-                            if (root.navigation) {
-                                root.navigation.requestGuardedAction("打开技能卡图鉴", function() {
-                                    root.navigation.requestFullscreenMode("skillCardBrowser")
-                                })
-                            }
-                        }
-                    }
-
-                    Button {
-                        text: "Inspect 授業"
-                        onClicked: schoolEventInspector.open()
-                    }
-                }
             }
-
-            SchoolEventInspectorDialog {
-                id: schoolEventInspector
-                debugInspectorCtrl: DebugInspector
-            }
-
         }
     }
 }

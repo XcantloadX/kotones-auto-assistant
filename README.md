@@ -47,35 +47,7 @@
 如果你想了解技术细节，可以继续往下阅读。如果只是想要使用 kaa，你可以打开上面的使用手册，关掉这个页面了。
 
 ## 安装
-琴音小助手通过 pip 分发，因此你可以执行下面的命令来安装：
-```bash
-# Python == 3.10
-pip install ksaa
-```
-
-> 琴音小助手的缩写是“kaa”（**K**otone's **A**uto **A**ssist），
-> 但是“kaa”已经被其他包占用了，
-> 因此改用“ksaa”（**K**otone'**s** **A**uto **A**ssist）。
-
-不过为了避免依赖冲突，你最好使用 pipx 来安装：
-```bash
-# 安装 pipx
-scoop install pipx
-pipx ensurepath
-# 安装 kaa
-pipx install ksaa
-```
-（也可以通过 pip 安装 pipx，详见 [pipx 文档](https://github.com/pypa/pipx#on-windows)）
-
-如果你不想使用 pipx，也可以手动创建虚拟环境，并使用普通的 pip 安装。
-
-安装完成后，只需要运行 `kaa` 命令即可启动 GUI 界面：
-```bash
-kaa
-```
-
-需要注意的是，配置文件 `config.json` 会自动在工作目录下生成。
-因此你最好每次都在同一个地方运行 kaa，否则可能会出现找不到配置文件的情况。
+在 [Release 页面](https://github.com/XcantloadX/kotones-auto-assistant/releases)下载启动器（Kaa Bootstrap），解压后双击「kaa.exe」启动，然后耐心等待安装即可。
 
 ## 开发
 环境配置见 [DEVELOPMENT.md](./docs/DEVELOPMENT.md)。
@@ -92,73 +64,6 @@ main 分支为开发分支与测试版发布分支，release 分支为稳定版�
 
 提交 PR 前建议你先进行覆盖率自测，详见“开发指南 ##测试”。
 
-## 路线图
-下面是待实现的功能：  
-（带删除线标记的为已完成）
-
-### 培育
-* 基本功能
-  * ~~允许指定行动优先级~~
-  * 考试时使用 P 饮料
-  * ~~支持非凡（アノマリー）属性偶像的自动培育~~
-  * ~~支持琴音的自动培育~~
-* 模式适配
-  * ~~支持 MASTER 培育~~
-  * NIA 培育
-* 允许优先选择活动加成高的偶像进行培育
-* 爬塔（偶像之路）
-* 智能化培育逻辑
-  * 允许自定义领取 P 饮料、P 物品、技能卡的领取
-  * 复刻一个培育模拟器
-  * 训练并使用 AI 接管培育流程
-
-### 日常
-* ~~竞赛按分数差距优先选择~~
-* ~~自动硬币扭蛋（コインガシャ）~~
-* 活动
-  * 活动商店购买
-  * 活动扭蛋
-
-### 调度
-* ~~模拟器启停~~
-* 记录任务执行时间与次数，避免重复执行。例如竞赛每天只执行一次
-* 常驻运行与自动运行
-* ~~命令行接口~~
-
-### UI
-* UI
-  * 使用 Web 技术重写 UI，替换现在的 Gradio 实现
-  * 分离脚本与 UI，允许 UI 与脚本分别独立运行
-* ~~启动器~~
-
-### 跨平台
-* Android 支持
-  - [ ] 使用 Python for Android 移植 kaa 到 Android 平台
-    - [ ] 解决 native 依赖编译问题
-    - [ ] 需要一个适合移动端的 UI
-  - [ ] 调用 Shizuku 执行 ADB 命令
-  - [ ] 使用 Pyjnius 绕过 ADB ，调用无障碍直接控制设备
-* Linux 支持
-
-### 开发工具与框架
-* ~~分离框架为一个单独的项目~~
-* ~~分离资源管理为一个单独的项目~~
-  * ~~重构资源编辑器（ImageAnnotation 工具）~~
-* ~~重构 Devtool 工具~~
-  * ~~将开发工具通过 VSCode 扩展与 VSCode 整合~~
-
-### 其他
-* 适配汉化版
-  - [ ] 需要一个合适的方法自动切换不用语言的资源文件
-  - [ ] 需要一个合适的工具来辅助替换模板图片文件
-  - [ ] 收集汉化版本的截图
-* 挂机优化
-  * 夜间挂机：完成后自动休眠/关机、自动降低屏幕亮度、自动静音
-  * ~~闲置挂机~~
-* 资源记录
-  * 记录并保存历史钻石与金币数据
-  * 展示变化曲线图
-
 ## 开源协议
 kaa 本体及框架（kotonebot 文件夹）、相关辅助脚本（tools 文件夹）使用 **GPLv3 协议**开源。kaa 开发工具（kotonebot-devtool）、启动器（bootstrap 文件夹）以 **MIT 协议**开源。
 
@@ -171,4 +76,3 @@ kaa 的开发还参考了以下开源项目：
 * [EmulatorExtras](https://github.com/MaaXYZ/EmulatorExtras)（No License）：MuMu 与雷电模拟器的截图与控制接口定义。
 * [blue_archive_auto_script](https://github.com/pur1fying/blue_archive_auto_script)（GPLv3）：MuMu 与雷电模拟器的截图与控制接口的 Python 实现，以及各模拟器的控制实现。
 * [Gakumas_Launcher](https://github.com/a4nqi3n/Gakumas_Launcher)（Unlicense license）：绕开 DMMPlayer 直接启动游戏本体的方式。
-* [hatsuboshi-library](https://github.com/vertesan/hatsuboshi-library)（AGPL v3）：技能卡等图鉴 UI 展示的渲染逻辑。

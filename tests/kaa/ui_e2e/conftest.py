@@ -344,43 +344,6 @@ class FakeUpdateController(QObject):
         return self._changelog
 
 
-class FakeBrowserController(QObject):
-    indexReady = Signal()
-    staticIconsChanged = Signal()
-    pageReset = Signal()
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.calls: list[Call] = []
-        self._indexLoaded = True
-        self._loading = False
-        self._loadingMore = False
-        self._hasMore = False
-        self._total = 0
-
-    indexLoaded = Property(bool, lambda s: s._indexLoaded)
-    loading = Property(bool, lambda s: s._loading)
-    loadingMore = Property(bool, lambda s: s._loadingMore)
-    hasMore = Property(bool, lambda s: s._hasMore)
-    totalCount = Property(int, lambda s: s._total)
-
-    @Slot()
-    def ensureLoaded(self) -> None:
-        self.calls.append("ensureLoaded")
-
-    @Slot(result=str)
-    def staticIconsJson(self) -> str:
-        return "{}"
-
-    @Slot(str, str, str, str, str)
-    def applyFilter(self, a: str, b: str, c: str, d: str, e: str) -> None:
-        args = (a, b, c, d, e)
-        self.calls.append(("applyFilter",) + tuple(str(x) for x in args))
-
-    @Slot()
-    def loadMore(self) -> None:
-        self.calls.append("loadMore")
-
 
 class FakeLogBridge(QObject):
     textWritten = Signal(str, str)
@@ -724,7 +687,6 @@ def _install_production_context(engine: QQmlApplicationEngine) -> None:
         "TelemetryConsentController": DummyController(),
         "ProfileStore": _FakeProfileStore(),
         "Notice": DummyController(),
-        "DebugInspector": DummyController(),
         "maxHoverBridge": DummyController(),
         "tabBarBridge": DummyController(),
         "windowStateBridge": DummyController(),
