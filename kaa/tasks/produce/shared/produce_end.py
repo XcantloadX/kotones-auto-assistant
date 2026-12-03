@@ -40,11 +40,11 @@ def produce_end(has_live: bool = True):
                 if handle_unread_commu():
                     logger.info("Skipping unread commu")
                 # 跳过演出
-                # [kotonebot-resource\\sprites\\jp\\produce\\screenshot_produce_end.png]
+                # [resources/jp\\produce\\screenshot_produce_end.png]
                 elif image.find(R.Produce.ButtonSkipLive.template, preprocessors=[WhiteFilter()]):
                     logger.info("Skipping live.")
                     device.click()
-                # [kotonebot-resource\\sprites\\jp\\produce\\screenshot_produce_end_skip.png]
+                # [resources/jp\\produce\\screenshot_produce_end_skip.png]
                 elif R.Produce.TextSkipLiveDialogTitle.exists():
                     logger.info("Confirming skip live.")
                     R.Common.IconButtonCheck.try_click()
@@ -156,7 +156,7 @@ def produce_end(has_live: bool = True):
                     logger.info("Skip follow producer")
                     device.click()
             # 偶像强化月 新纪录达成
-            # [kotonebot-resource/sprites/jp/in_purodyuusu/screenshot_new_record.png]
+            # [resources/jp/in_purodyuusu/screenshot_new_record.png]
             elif R.Common.ButtonOK.exists():
                 logger.info("OK button found. Click to close.")
                 device.click()

@@ -22,8 +22,6 @@ dependencies = [
     "PySide6~=6.7",
     # Configuration
     "pydantic~=2.10",
-    # Resource
-    "ksaa-res==0.2.0",
     # Game data download
     "requests~=2.32",
     "zstandard~=0.25",
@@ -103,4 +101,4 @@ ignore = ["I001"]
 
 [tool.kotonebot.editor]
 prefabs_module = "kaa.game_ui.elements"
-resource_path = "kotonebot-resource/sprites/jp"
+resource_path = "resources/jp"

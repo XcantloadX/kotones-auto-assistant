@@ -62,7 +62,7 @@ def acquire_skill_card():
     
     for _ in Loop():
         # 是否显示技能卡选择指导的对话框
-        # [kotonebot-resource/sprites/jp/in_purodyuusu/screenshot_show_skill_card_select_guide_dialog.png]
+        # [resources/jp/in_purodyuusu/screenshot_show_skill_card_select_guide_dialog.png]
         if R.InProduce.TextSkillCardSelectGuideDialogTitle.exists():
             # 默认就是显示，直接确认
             dialog.yes()
@@ -133,7 +133,7 @@ def handle_skill_card_enhance():
 
     :return: 是否成功处理对话框
     """
-    # 前置条件 [kotonebot-resource\sprites\jp\in_purodyuusu\screenshot_skill_card_enhane.png]
+    # 前置条件 [resources/jp\in_purodyuusu\screenshot_skill_card_enhane.png]
     # 结束状态 [screenshots/produce/in_produce/skill_card_enhance.png]
     cards = AnyOf[
         R.InProduce.A,
@@ -161,7 +161,7 @@ def handle_skill_card_removal():
     前置条件：技能卡删除对话框\n
     结束状态：技能卡删除动画结束后瞬间
     """
-    # 前置条件 [kotonebot-resource\sprites\jp\in_purodyuusu\screenshot_remove_skill_card.png]
+    # 前置条件 [resources/jp\in_purodyuusu\screenshot_remove_skill_card.png]
     card = AnyOf[
         R.InProduce.A,
         R.InProduce.M
@@ -189,7 +189,7 @@ def resume_produce_pre() -> tuple[Scenario, int, str]:
     """
     device.screenshot()
     # 点击 プロデュース中
-    # [res/sprites/jp/daily/home_1.png]
+    # [resources/jp/daily/home_1.png]
     logger.info('Click ongoing produce button.')
     device.click(R.Produce.BoxProduceOngoing)
     btn_resume = R.Produce.ButtonResume.wait()
@@ -258,7 +258,7 @@ def resume_produce_pre() -> tuple[Scenario, int, str]:
     if current_week is None:
         raise ValueError('Failed to detect current_week.')
     # 点击 再開する
-    # [kotonebot-resource/sprites/jp/produce/produce_resume.png]
+    # [resources/jp/produce/produce_resume.png]
     logger.info('Click resume button.')
     device.click(btn_resume)
 
@@ -359,7 +359,7 @@ class ProduceInterrupt:
     @staticmethod
     def _check_pdrink_max_confirm(img: MatLike) -> AcquisitionType | None:
         """检查P饮料到达上限确认提示框"""
-        # [kotonebot-resource/sprites/jp/in_purodyuusu/screenshot_pdrink_max_confirm.png]
+        # [resources/jp/in_purodyuusu/screenshot_pdrink_max_confirm.png]
         if R.InProduce.TextPDrinkMaxConfirmTitle.exists():
             logger.debug("PDrink max confirm found")
             device.screenshot()
@@ -373,7 +373,7 @@ class ProduceInterrupt:
     @staticmethod
     def _check_outing_stamina_max(img: MatLike) -> AcquisitionType | None:
         """检查外出时体力已满的二次确认。"""
-        # [kotonebot-resource/sprites/jp/in_produce/screenshot_outing_2.png]
+        # [resources/jp/in_produce/screenshot_outing_2.png]
         if R.InProduce.TextOutingStaminaMax.exists():
             device.screenshot()
             if R.InProduce.TextOutingStaminaMax.exists() and R.Common.ButtonSelect2.try_click():

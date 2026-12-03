@@ -6,7 +6,7 @@ from kotonebot.devtools.resgen.parsers import ParserRegistry, KotoneV1Parser
 from kotonebot.devtools.resgen.utils import build_class_tree
 from kotonebot.devtools.resgen.codegen import StandardGenerator, EntityGenerator
 
-ROOT_SCAN_PATH = './kotonebot-resource/sprites/jp' # 图片资源根目录
+ROOT_SCAN_PATH = './resources/jp' # 图片资源根目录
 OUTPUT_IMG_DIR = './kaa/sprites'                  # 处理后的图片存放处
 OUTPUT_CODE_FILE = './kaa/tasks/R.py'             # 生成的代码文件
 

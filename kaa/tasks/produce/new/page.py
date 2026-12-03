@@ -784,7 +784,7 @@ class StudyContext(Context):
     @eval_once
     def is_self_study(self) -> bool:
         """是否为自习课"""
-        # [kotonebot-resource\sprites\jp\in_purodyuusu\screenshot_study_self_study.png]
+        # [resources/jp\in_purodyuusu\screenshot_study_self_study.png]
         return AnyOf[
             R.InProduce.TextSelfStudyDance,
             R.InProduce.TextSelfStudyVisual,

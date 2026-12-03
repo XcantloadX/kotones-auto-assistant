@@ -166,7 +166,7 @@ class ProduceStrategy(ABC):
                     logger.info("Skip follow producer")
                     device.click()
             # 偶像强化月 新纪录达成
-            # [kotonebot-resource/sprites/jp/in_purodyuusu/screenshot_new_record.png]
+            # [resources/jp/in_purodyuusu/screenshot_new_record.png]
             elif R.Common.ButtonOK.exists():
                 logger.info("OK button found. Click to close.")
                 device.click()

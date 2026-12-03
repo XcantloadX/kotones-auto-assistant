@@ -409,5 +409,5 @@ def detect_recommended_card(
     return None
 
 if __name__ == '__main__':
-    img = cv2.imread(r'/kotonebot-resource/sprites/jp/in_purodyuusu/produce_exam_1.png')
+    img = cv2.imread(r'/resources/jp/in_purodyuusu/produce_exam_1.png')
     print(skill_card_count(img))

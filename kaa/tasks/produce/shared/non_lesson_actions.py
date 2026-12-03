@@ -60,7 +60,7 @@ def enter_study():
     # [screenshots/produce/action_study2.png]
     ProduceInterrupt().until(R.InProduce.IconTitleStudy)
     # 首先需要判断是不是自习课
-    # [kotonebot-resource\sprites\jp\in_purodyuusu\screenshot_study_self_study.png]
+    # [resources/jp\in_purodyuusu\screenshot_study_self_study.png]
     if AnyOf[
         R.InProduce.TextSelfStudyDance,
         R.InProduce.TextSelfStudyVisual,
@@ -268,7 +268,7 @@ def enter_outing():
     ProduceInterrupt().until(R.InProduce.TitleIconOuting)
     # 固定选中第二个选项
     # TODO: 可能需要二次处理外出事件
-    # [kotonebot-resource\sprites\jp\in_purodyuusu\screenshot_outing.png]
+    # [resources/jp\in_purodyuusu\screenshot_outing.png]
     ui = CommuEventButtonUI()
     buttons = ui.all()
     if not buttons:

@@ -38,12 +38,8 @@ generate-metadata:
     with open(metadata_path, "w", encoding="utf-8") as f:
         f.write(f'CHANGELOG = """\n{content}\n"""')
 
-@package-resource:
-    Write-Host "Packaging kotonebot-resource..."
-    @python -m build -s kotonebot-resource
-
 # Package KAA
-@package: env package-resource generate-metadata
+@package: env generate-metadata
     python tools/make_resources.py -p # Make R.py in production mode
 
     Write-Host "Removing old build files..."
@@ -51,9 +47,6 @@ generate-metadata:
     if (Test-Path build) { Remove-Item -Recurse -Force build }
     Write-Host "Packaging KAA..."
     @python -m build
-    
-    Write-Host "Copying kotonebot-resource to dist..."
-    Copy-Item ./kotonebot-resource/dist/* ./dist/
 
     python tools/make_resources.py # Make R.py in development mode
 

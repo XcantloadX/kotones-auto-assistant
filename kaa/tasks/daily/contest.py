@@ -50,7 +50,7 @@ def goto_contest() -> bool:
                 logger.info('Now at pick contestant screen.')
                 break
             # 跳过奖励领取
-            # [kotonebot-resource\sprites\jp\daily\screenshot_contest_season_reward.png]
+            # [resources/jp\daily\screenshot_contest_season_reward.png]
             # [screenshots/contest/acquire2.png]
             device.click(R.Daily.PointDissmissContestReward)
     return has_ongoing_contest

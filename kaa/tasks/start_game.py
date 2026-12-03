@@ -120,7 +120,7 @@ def wait_for_home():
         elif R.Common.TextGameUpdate.exists() and R.Common.ButtonConfirm.exists():
             device.click()
         # 本体更新
-        # [kotonebot-resource/sprites/jp/daily/screenshot_apk_update.png]
+        # [resources/jp/daily/screenshot_apk_update.png]
         elif ocr.find('アップデート', rect=R.Daily.BoxApkUpdateDialogTitle):
             raise GameUpdateNeededError()
         # 公告

@@ -20,7 +20,7 @@ logs/
 traces/
 cache/
 submodules/gakumasu-diff/
-resources/
+resources/game_data/
 ##########################
 
 # Byte-compiled / optimized / DLL files

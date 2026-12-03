@@ -11,7 +11,7 @@
     * /produce：培育相关代码
     * /daily：日常相关代码
 * kotonebot/kaa/main：程序入口
-* kotonebot-resource/sprites/jp：图片资源
+* resources/jp：图片资源
 
 ## 代码风格
 1. 所有代码都建议要有 typing hint（可以自动推导出来的可不写），特别是函数与类定义。
