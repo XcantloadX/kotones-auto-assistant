@@ -212,6 +212,18 @@ class TabManager(QObject):
             return None
         return entry.session.task_service
 
+    def session_for_profile(self, profile_name: str) -> KaaSession | None:
+        """按 profile 名查找已打开的会话。"""
+        for entry in self._tabs:
+            if entry.config_name == profile_name:
+                return entry.session
+        return None
+
+    def is_profile_running(self, profile_name: str) -> bool:
+        """检查指定 profile 的会话是否正在运行任务。"""
+        session = self.session_for_profile(profile_name)
+        return session is not None and session.is_running
+
     # ── QML Slots ─────────────────────────────────────────────────────
 
     @Slot(str)

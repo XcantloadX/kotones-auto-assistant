@@ -1,9 +1,15 @@
+"""任务声明与任务目录。任务集合由此处显式注册，装饰器只提供元信息。"""
+
+__all__ = ['TASK_CATALOG', 'TASK_CONFIG_NAMES', 'end_game']
+
+from types import MappingProxyType
 from typing import TYPE_CHECKING
-from dataclasses import dataclass
+from collections.abc import Callable
 
 if TYPE_CHECKING:
-    from kotonebot.backend.context.task_action import TaskFuncProtocol
     from kaa.config.schema import KaaConfig
+
+from kotonebot.app import TaskCatalog, TaskSpec
 
 from .clear_logs import clear_logs
 from .start_game import start_game
@@ -22,92 +28,62 @@ from .daily.upgrade_support_card import upgrade_support_card
 from .produce.produce import produce
 
 
-@dataclass(frozen=True)
-class TaskInfo:
-    """任务元信息。集中描述一个任务的运行与启用规则。
-
-    ``config_name`` 为 ``config.tasks`` 下控制该任务启用状态的字段名（例如
-    ``'activity_funds'``）。为 ``None`` 表示该任务没有启用开关，始终参与调度
-    （如 ``start_game``、``clear_logs``）。
-    """
-    task_id: str
-    """唯一任务标识符。"""
-    func: 'TaskFuncProtocol'
-    """实际的 kotonebot 任务函数。"""
-    config_name: str | None = None
-    """``config.tasks`` 下控制该任务启用状态的字段名；为 None 表示始终启用。"""
-
-    @property
-    def display_name(self) -> str:
-        """任务的展示名称（取自任务函数）。"""
-        return self.func.task.name
-
-    def get_enabled(self, config: 'KaaConfig') -> bool:
-        """判断任务在当前配置下是否启用。集中在此处判断，任务自身不再自行判断。"""
-        if self.config_name is None:
-            return True
-        return config.tasks.is_enabled(self.config_name)
-
-
-# 任务注册表
-# 每次添加新任务时，都需要修改此处代码
-TASK_REGISTRY: dict[str, TaskInfo] = {
-    'clear_logs': TaskInfo('clear_logs', clear_logs),
-    'start_game': TaskInfo('start_game', start_game),
-
-    'acquire_activity_funds': TaskInfo(
-        'acquire_activity_funds', acquire_activity_funds,
-        config_name='activity_funds',
-    ),
-    'acquire_presents': TaskInfo(
-        'acquire_presents', acquire_presents,
-        config_name='presents',
-    ),
-    'assignment': TaskInfo(
-        'assignment', assignment,
-        config_name='assignment',
-    ),
-    'capsule_toys': TaskInfo(
-        'capsule_toys', capsule_toys,
-        config_name='capsule_toys',
-    ),
-    'club_reward': TaskInfo(
-        'club_reward', club_reward,
-        config_name='club_reward',
-    ),
-    'contest': TaskInfo(
-        'contest', contest,
-        config_name='contest',
-    ),
-    'purchase': TaskInfo(
-        'purchase', purchase,
-        config_name='purchase',
-    ),
-    'upgrade_support_card': TaskInfo(
-        'upgrade_support_card', upgrade_support_card,
-        config_name='upgrade_support_card',
-    ),
-
-    'produce': TaskInfo(
-        'produce', produce,
-        config_name='produce',
-    ),
-
-    'mission_reward': TaskInfo(
-        'mission_reward', mission_reward,
-        config_name='mission_reward',
-    ),
+_TASK_CONFIG_NAMES: dict[str, str] = {
+    'acquire_activity_funds': 'activity_funds',
+    'acquire_presents': 'presents',
+    'assignment': 'assignment',
+    'capsule_toys': 'capsule_toys',
+    'club_reward': 'club_reward',
+    'contest': 'contest',
+    'purchase': 'purchase',
+    'upgrade_support_card': 'upgrade_support_card',
+    'produce': 'produce',
+    'mission_reward': 'mission_reward',
 }
-"""任务注册表"""
+"""任务 id 到 config.tasks 字段名的映射，供启用判断与 UI 绑定使用。"""
+
+TASK_CONFIG_NAMES = MappingProxyType(_TASK_CONFIG_NAMES)
+"""只读的任务配置字段映射。"""
+
+_TASK_FUNCS = (
+    clear_logs,
+    start_game,
+    acquire_activity_funds,
+    acquire_presents,
+    assignment,
+    capsule_toys,
+    club_reward,
+    contest,
+    purchase,
+    upgrade_support_card,
+    produce,
+    mission_reward,
+)
+"""按注册顺序排列的任务函数元组。"""
 
 
-POST_TASK_REGISTRY: dict[str, TaskInfo] = {
-    'end_game': TaskInfo('end_game', end_game),
-}
-"""后置任务注册表"""
+def _enabled(task_id: str) -> Callable[['KaaConfig'], bool] | None:
+    """生成任务的启用判断。无配置开关的任务始终启用。"""
+    config_name = _TASK_CONFIG_NAMES.get(task_id)
+    if config_name is None:
+        return None
+    return lambda config: config.tasks.is_enabled(config_name)
 
 
-def list_enabled_tasks(config: 'KaaConfig') -> list[TaskInfo]:
-    """返回按注册顺序排列的、当前配置下启用的常规任务。
-    """
-    return [info for info in TASK_REGISTRY.values() if info.get_enabled(config)]
+def _build_catalog() -> TaskCatalog:
+    """按声明顺序构建任务目录。"""
+    catalog = TaskCatalog()
+    for func in _TASK_FUNCS:
+        task_id = func.task.id
+        catalog.register(TaskSpec(
+            id=task_id,
+            name=func.task.name,
+            description=func.task.description,
+            func=func,
+            enabled=_enabled(task_id),
+        ))
+    return catalog
+
+
+TASK_CATALOG = _build_catalog()
+"""kaa 任务目录，按 id 索引。"""

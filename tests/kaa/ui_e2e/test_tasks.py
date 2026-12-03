@@ -17,7 +17,7 @@ def make_tasks(
 
 def test_task_page_lists_tasks(qml_engine: QQmlApplicationEngine) -> None:
     page, run = make_tasks(qml_engine)
-    assert qml_variant(page.property("taskNames")) == run.task_names
+    assert qml_variant(page.property("tasks")) == run.task_items
 
 
 def test_task_page_starts_selected_task(qml_engine: QQmlApplicationEngine) -> None:
@@ -26,7 +26,7 @@ def test_task_page_starts_selected_task(qml_engine: QQmlApplicationEngine) -> No
     assert isinstance(task_list, QQuickItem)
     button = find_visual(task_list, "taskStartButton_0")
     click(button)
-    assert run.calls[0] == ("runTask", run.task_names[0])
+    assert run.calls[0] == ("runTask", run.task_items[0]["id"])
 
 
 def test_task_page_disables_start_while_running(qml_engine: QQmlApplicationEngine) -> None:

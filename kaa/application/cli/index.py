@@ -9,7 +9,7 @@ from typing import Callable
 import click
 
 from kaa.main.kaa import Kaa
-from kotonebot.backend.context import tasks_from_id, task_registry
+from kaa.tasks import TASK_CATALOG
 from kaa.application.services.task_service import TaskService
 from kaa.config import manager as config_manager
 
@@ -95,9 +95,10 @@ def invoke(ctx: click.Context, task_ids: tuple[str, ...], raw_kwargs: str | None
     if not task_ids_list:
         raise click.UsageError('No tasks specified.')
 
-    unknown = [t for t in task_ids_list if t != '*' and t not in task_registry]
+    available_ids = {spec.id for spec in TASK_CATALOG.all()}
+    unknown = [t for t in task_ids_list if t != '*' and t not in available_ids]
     if unknown:
-        available = ', '.join(task_registry.keys())
+        available = ', '.join(sorted(available_ids))
         raise click.UsageError(
             f'Unknown task id(s): {", ".join(unknown)}. Available: {available}'
         )
@@ -126,7 +127,9 @@ def invoke(ctx: click.Context, task_ids: tuple[str, ...], raw_kwargs: str | None
             task_kwargs = kwargs
             if task_cfg and task_cfg.kwargs_transform and task_kwargs is not None:
                 task_kwargs = task_cfg.kwargs_transform(task_kwargs)
-        outcome = task_service.run_tasks_blocking(tasks_from_id(task_ids_list))
+        outcome = task_service.run_tasks_blocking(
+            tuple(TASK_CATALOG.get(task_id) for task_id in task_ids_list)
+        )
 
     if ctx.obj['kill_dmm']:
         os.system('taskkill /f /im DMMGamePlayer.exe')
@@ -142,13 +145,14 @@ def task_list(ctx: click.Context) -> None:
     """List all available tasks"""
     make_kaa(ctx.obj['config'])  # 确保任务已加载
 
-    if not task_registry:
+    specs = TASK_CATALOG.all()
+    if not specs:
         click.echo('No tasks available.')
         return
 
     click.echo('Available tasks:')
-    for t in task_registry.values():
-        click.echo(f'  * {t.id}: {t.name}\n    {t.description.strip()}')
+    for spec in specs:
+        click.echo(f'  * {spec.id}: {spec.name}\n    {spec.description.strip()}')
 
 
 def main() -> None:

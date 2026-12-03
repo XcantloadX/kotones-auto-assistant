@@ -958,7 +958,7 @@ wheels = [
 
 [[package]]
 name = "kotonebot"
-version = "0.21.0"
+version = "0.22.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ksaa-res" },
@@ -972,9 +972,9 @@ dependencies = [
     { name = "rapidocr-onnxruntime" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/97/3e80debee43b6efa29ae606a013361683bc21f52a0c004fe6828500cc7e1/kotonebot-0.21.0.tar.gz", hash = "sha256:696bb55f7cb611690b4795f6a067caf57c91bffb2757951ccfc87144d2590a91", size = 1682605, upload-time = "2026-10-23T12:55:31.144Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bf/0d/cdab49eacfb347af364a0f1b0426eb6c0145c713cf353ff3c3203afeb17a/kotonebot-0.22.0.tar.gz", hash = "sha256:41369e7bd1cd2ce8ec78622db19c5671f9e55681e04b5a7a59941b2c701c4731", size = 1648583, upload-time = "2026-11-28T14:44:15.437Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c2/41/a2c3a0982f2a2a1ef276b53629088e9cf64568a8497382a1ad8fbe7b7717/kotonebot-0.21.0-py3-none-any.whl", hash = "sha256:efd26eda73ace401f4bccf785474851e1ca82a7e16ac78f17ae07daa376d6ec3", size = 1757664, upload-time = "2026-10-23T12:55:15.146Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/58/a19bf2c2e8fc9c03866ade2784d0167abe0713a42223c0a3710220b3e3a8/kotonebot-0.22.0-py3-none-any.whl", hash = "sha256:0639897ec4a388afa025b159017e58ce01e5e1c8848985b91057ce31d9ff04b5", size = 1716873, upload-time = "2026-11-28T14:44:21.035Z" },
 ]
 
 [package.optional-dependencies]
@@ -1080,9 +1080,9 @@ requires-dist = [
     { name = "flask", marker = "extra == 'dev'", specifier = "==3.1.2" },
     { name = "jinja2", marker = "extra == 'dev'", specifier = "==3.1.5" },
     { name = "keyboard", specifier = "~=0.13.5" },
-    { name = "kotonebot", extras = ["android"], specifier = "==0.21.0" },
+    { name = "kotonebot", extras = ["android"], specifier = "==0.22.0" },
     { name = "kotonebot", extras = ["dev"], marker = "extra == 'dev'" },
-    { name = "kotonebot", extras = ["windows"], marker = "sys_platform == 'win32'", specifier = "==0.21.0" },
+    { name = "kotonebot", extras = ["windows"], marker = "sys_platform == 'win32'", specifier = "==0.22.0" },
     { name = "ksaa-res", specifier = "==0.2.0" },
     { name = "maafw", marker = "sys_platform == 'win32'", specifier = ">=5.14.2" },
     { name = "numpy", specifier = "<2.0" },

@@ -11,9 +11,10 @@ from datetime import datetime
 from PySide6.QtCore import QObject, Property, Signal, Slot
 
 from kaa.config import manager as config_manager
+from kotonebot.app.schedule import ProfileId
+
 from kaa.config.scheduler import (
     ScheduleEntry,
-    SchedulerConfig,
     format_trigger_desc,
     compute_next_run,
 )
@@ -43,7 +44,7 @@ class ScheduleController(QObject):
                 'id': e.id,
                 'enabled': e.enabled,
                 'name': e.name,
-                'profileName': e.profile_name,
+                'profileName': e.target,
                 'triggerType': e.trigger.type,
                 'triggerTime': e.trigger.time,
                 'triggerWeekdays': e.trigger.weekdays,
@@ -91,7 +92,7 @@ class ScheduleController(QObject):
 
         return json.dumps({
             'hasEntries': True,
-            'nextRunDesc': f'{time_desc}启动「{next_entry.name or next_entry.profile_name}」',
+            'nextRunDesc': f'{time_desc}启动「{next_entry.name or next_entry.target}」',
             'nextRunTime': format_trigger_desc(next_entry),
         }, ensure_ascii=False)
 
@@ -111,7 +112,7 @@ class ScheduleController(QObject):
             trigger_data = data.get('trigger', {})
             entry = ScheduleEntry(
                 name=data.get('name', ''),
-                profile_name=data.get('profileName', ''),
+                target=ProfileId(data.get('profileName', '')),
                 trigger={
                     'type': trigger_data.get('type', 'daily'),
                     'time': trigger_data.get('time', '04:00'),
@@ -137,7 +138,7 @@ class ScheduleController(QObject):
                     if 'name' in data:
                         e.name = data['name']
                     if 'profileName' in data:
-                        e.profile_name = data['profileName']
+                        e.target = ProfileId(data['profileName'])
                     if 'trigger' in data:
                         t = data['trigger']
                         if 'type' in t:
@@ -193,7 +194,7 @@ class ScheduleController(QObject):
         """当配置被删除时调用，移除关联的调度条目。"""
         config = config_manager.read_scheduler()
         before = len(config.entries)
-        config.entries = [e for e in config.entries if e.profile_name != name]
+        config.entries = [e for e in config.entries if e.target != name]
         if len(config.entries) != before:
             config_manager.write_scheduler(config)
             self.entriesChanged.emit()
@@ -203,8 +204,8 @@ class ScheduleController(QObject):
         config = config_manager.read_scheduler()
         changed = False
         for e in config.entries:
-            if e.profile_name == old_name:
-                e.profile_name = new_name
+            if e.target == old_name:
+                e.target = ProfileId(new_name)
                 changed = True
         if changed:
             config_manager.write_scheduler(config)

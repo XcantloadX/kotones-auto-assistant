@@ -3,10 +3,9 @@ import sys
 import logging
 import importlib.metadata
 from typing import Any, TYPE_CHECKING, cast
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 
-from kotonebot.core.bot import BotContext, KotoneBot
-from kotonebot.backend.context import Task, get_context
+from kotonebot.app import RunHandle, RunHooks, RunOutcome, RunRequest, TaskRunner, TaskSpec
 from kotonebot.client.device import Device
 from kotonebot.client.host import (
     LeidianHost, Mumu12Instance,
@@ -16,17 +15,13 @@ from kotonebot.client.host.mumu12_host import Mumu12V5Host
 from kotonebot.client.host.protocol import Instance, AdbHostConfig
 from kaa.config.schema import KaaConfig
 from kaa.config import upgrade_config
-from kaa.config import manager as config_manager
-from kotonebot.primitives.geometry import Size
 from kotonebot.util import is_windows
 from kaa.errors import ElevationRequiredError, WindowsOnlyError
 from kaa.constants import PLAYCOVER_BUNDLE_ID
 
-from ..kaa_context import _set_instance
-from kaa.tasks import POST_TASK_REGISTRY, TASK_REGISTRY
-from kotonebot.errors import UserFriendlyError, StopCurrentTask, UnscalableResolutionError
-from kotonebot.interop.window.model import WindowQueryError
-from kotonebot.core import NextHandler
+from kaa.tasks import TASK_CATALOG, end_game
+from kaa.events import KaaEvents
+from kotonebot.errors import UserFriendlyError, UnscalableResolutionError
 from kaa.util.error_handler import handle_exception
 
 if is_windows():
@@ -66,14 +61,6 @@ def build_resolution_error_message(screen_size: tuple[int, int]) -> str:
         f'游戏窗口尺寸/模拟器分辨率（{w}x{h}）为不支持的分辨率。\n'
         f'请调整尺寸/分辨率为 16:9 或 9:16 的比例（720x1280 最佳）。'
     )
-
-
-def windows_gui_error_middleware(ctx: BotContext, task: Task, next_handler: NextHandler):
-    """任务期统一异常处理薄包装，委托至 kaa.errors.handler.handle_exception。"""
-    try:
-        next_handler()
-    except BaseException as e:
-        handle_exception(e, ctx=ctx, task=task, source="task")
 
 
 class KaaDeviceFactory:
@@ -274,20 +261,20 @@ class KaaDeviceFactory:
         else:
             raise TypeError(f"Unknown instance type: {type(instance)}")
 
-def sentry_middleware(ctx: BotContext, task: Task, next_handler: Callable[[], None]):
-    """保留 Sentry tag 刷新，异常统一由外层 windows_gui_error_middleware 经 handler 处理。"""
-    from kaa.util.telemetry import use_sentry
-    sentry_sdk = use_sentry()
-    try:
-        from kaa.util.telemetry import collect_report_context  # noqa: PLC0415
-        for key, value in collect_report_context().items():
-            sentry_sdk.set_tag(key, value)
-    except Exception:
-        logger.warning('Failed to refresh report context.', exc_info=True)
-    # 异常捕获与上报已统一至 handle_exception（避免双重上报），此处仅透传
-    return next_handler()
+class _ErrorContext:
+    """handle_exception 所需的轻量上下文，不依赖核心运行实体。"""
 
-class Kaa(KotoneBot):
+    def __init__(self, kaa: 'Kaa') -> None:
+        self.bot = kaa
+        self.has_error = False
+        self.last_exception: Exception | None = None
+
+    def stop(self) -> None:
+        """请求当前运行中断；无运行时不做任何事。"""
+        self.bot.stop()
+
+
+class Kaa:
     """
     琴音小助手 kaa 主类。由其他 GUI/TUI 调用。
 
@@ -312,17 +299,11 @@ class Kaa(KotoneBot):
 
         self.factory = KaaDeviceFactory()
         self._recorder: 'ScreenRecorder | None' = None
-
-        super().__init__(
-            device_factory=self.factory,
-            middlewares=[
-                # 顺序说明：kotonebot 用 reversed() 递归包装，列表第一项为最外层。
-                # windows 在最外层作为异常最终吞没点（保证单任务失败不中断整轮 run），
-                # sentry 在内层紧贴 core，先捕获异常上报后再向上抛给 windows。
-                windows_gui_error_middleware,
-                sentry_middleware
-            ]
-        )
+        self.catalog = TASK_CATALOG
+        self.events = KaaEvents()
+        self._error_ctx = _ErrorContext(self)
+        self._active_handle: RunHandle | None = None
+        self.runner = TaskRunner(self._create_device)
 
     def _init_config(self) -> None:
         """从磁盘加载当前 profile 并注入运行时上下文。"""
@@ -343,75 +324,27 @@ class Kaa(KotoneBot):
         init(self._config, name)
         logger.info("Loaded profile '%s'", name)
 
-    def _initialize(self):
-        from kotonebot.backend.context import init_context
-        from kotonebot.core.bot import BotContext, BotStopReason
+    def _create_device(self) -> Device:
+        """创建设备并完成运行前初始化。由 runner 在 try 内调用，失败走统一结局。
 
-        try:
-            logger.info("Initializing Device...")
-            device = self.device_factory()
-            self._ctx = BotContext(bot=self, device=device)
+        注意：本方法在 ``init_context()`` 之前执行，因此不能触碰全局
+        ``vars`` / ``device`` 等上下文对象。后端实例的注入放在
+        ``on_context_ready`` 钩子里。
+        """
+        from kotonebot.config.config import conf
+        from kaa.tasks.globals import global_interrupt
 
-            init_context(
-                target_device=device,
-                force=True
-            )
+        logger.info("Initializing Device...")
+        device = self.factory()
+        if self.factory.backend_instance is None:
+            raise RuntimeError('Backend instance was not initialized.')
 
-            if self.factory.backend_instance is None:
-                raise RuntimeError('Backend instance was not initialized.')
-            _set_instance(self.factory.backend_instance)
+        # 注册全局 Loop 回调：每次 Loop 迭代前自动处理网络错误等全局弹窗。
+        conf().loop.loop_callbacks = [global_interrupt]
 
-            # 注册全局 Loop 回调：每次 Loop 迭代前自动处理网络错误等全局弹窗。
-            from kotonebot.config.config import conf
-            from kaa.tasks.globals import global_interrupt
-            conf().loop.loop_callbacks = [global_interrupt]
-
-            # 启动时预检：截图验证窗口分辨率可缩放，不兼容则友好提示并阻止任务启动。
-            self._preflight_resolution(device)
-
-            # # 后台录屏
-            # try:
-            #     from kaa.util.screen_recorder import ScreenRecorder  # noqa: PLC0415
-            # except ImportError as e:
-            #     logger.warning(
-            #         'Screen recorder unavailable (%s). Continuing without crash video.',
-            #         e,
-            #     )
-            #     self._recorder = None
-            #     return
-            # flow = None
-            # running_ctx = get_context()
-            # if running_ctx is not None:
-            #     flow = running_ctx.vars.flow
-            # if flow is None:
-            #     logger.warning('FlowController unavailable, screen recorder pause detection disabled.')
-            #     recorder = ScreenRecorder(device)
-            # else:
-            #     recorder = ScreenRecorder(device, is_paused=lambda: flow.is_paused)
-            # self._recorder = recorder
-            #
-            # def _on_recorder_started() -> None:
-            #     self.events.started -= _on_recorder_started
-            #     try:
-            #         recorder.start()
-            #     except Exception:
-            #         logger.exception('Failed to start screen recorder.')
-            #
-            # def _on_recorder_stopped(reason, exc) -> None:
-            #     self.events.stopped -= _on_recorder_stopped
-            #     try:
-            #         recorder.stop()
-            #     except Exception:
-            #         logger.exception('Failed to stop screen recorder.')
-            #
-            # self.events.started += _on_recorder_started
-            # self.events.stopped += _on_recorder_stopped
-        except BaseException as e:
-            # Runner 线程初始化期错误统一经 handler 处理（日志+弹窗+Sentry），避免裸 threading堆栈
-            # 去重由 handler 内部 _handled_ids 保证与外层 run 守卫不重复
-            # 事件触发由外层 Kaa.run 统一负责，此处仅处理弹窗/日志/Sentry 后透传
-            handle_exception(e, ctx=getattr(self, "_ctx", None), task=None, source="runner")
-            raise
+        # 启动时预检：截图验证窗口分辨率可缩放，不兼容则友好提示并阻止任务启动。
+        self._preflight_resolution(device)
+        return device
 
     def _preflight_resolution(self, device: Device) -> None:
         """启动时用截图验证分辨率可缩放。
@@ -420,7 +353,7 @@ class Kaa(KotoneBot):
         弹窗提示用户调整窗口/模拟器分辨率，而不是等任务运行到一半才失败。
 
         若设备或游戏窗口未就绪（无法截图），则跳过预检，交由运行时的
-        windows_gui_error_middleware 兜底。
+        runner 错误策略兜底。
         """
         try:
             device.start()
@@ -446,20 +379,10 @@ class Kaa(KotoneBot):
         if screen_size is None:
             return
 
-        message = build_resolution_error_message(screen_size)
         logger.warning("Incompatible device resolution %dx%d has been detected.",
                        *screen_size)
-        from kaa.application.ui.error_bridge import get_bridge
-        bridge = get_bridge()
-        if bridge is not None:
-            bridge.show(message, [(0, '知道了')], lambda _: None)
-        else:
-            logger.error(message)
-        # 阻止 run 循环执行任何任务。
-        if self._ctx is not None:
-            self._ctx.stop()
-        else:
-            logger.warning("BotContext is None, cannot stop run loop after resolution preflight failure.")
+        # 中止本次运行，错误弹窗由 on_finish 中的统一异常处理负责。
+        raise UnscalableResolutionError((720, 1280), screen_size)
 
     def set_log_level(self, level: int):
         handlers = logging.getLogger().handlers
@@ -470,50 +393,112 @@ class Kaa(KotoneBot):
             handlers[0].setLevel(level)
 
     @property
+    def config(self) -> KaaConfig:
+        """当前 profile 的配置。"""
+        return self._config
+
+    @property
     def is_running(self) -> bool:
-        return self._ctx is not None and self._ctx.is_running
+        """当前是否有正在执行的运行。"""
+        return self._active_handle is not None and self._active_handle.is_running
 
-    def _task_generator(self):
-        config = self._config
-        for info in TASK_REGISTRY.values():
-            if config is not None and not info.get_enabled(config):
-                logger.info('Skipping disabled task: %s', info.task_id)
-                continue
-            try:
-                yield info.func.task
-            except Exception:
-                break
-        yield from (info.func.task for info in POST_TASK_REGISTRY.values())
-
-    def run_all(self):
-        return self.run(self._task_generator())
-
-    def start_all(self):
-        return self.start(self._task_generator())
-
-    def run(self, tasks: Iterable[Task]) -> None:
-        """重写：在 run 前注入 kaa_context（线程安全的单点入口，覆盖 run/start 两条路径）。"""
-        from kaa.kaa_context import init as kaa_init
+    def _refresh_config(self) -> KaaConfig:
+        """每次运行前重新读取 profile 配置，避免运行期配置漂移。"""
         from kaa.config import manager as config_manager
-        from kotonebot.core.bot import BotStopReason
         assert self._profile_name is not None, \
             "Kaa not initialized. Call with a profile_name or ensure _init_config() has been called."
         self._config = config_manager.read(self._profile_name)
-        kaa_init(self._config, self._profile_name)
-        try:
-            return super().run(tasks)
-        except BaseException as e:
-            # Runner 线程兜底：初始化期（含 device_factory）及任务循环外错误统一处理
-            # 若 _initialize 已触发过 stopped（去重），此处 handle_exception 会因 _handled_ids 吞掉重复弹窗
-            handle_exception(e, ctx=getattr(self, "_ctx", None), task=None, source="runner")
-            # 确保 TaskService 能收到 stopped 以重置 UI 的“运行中”状态
-            # （当 _initialize 失败时 KotoneBot.run 不会自动触发 stopped）
-            try:
-                self.events.stopped.trigger(BotStopReason.ERROR, e)
-            except Exception:
-                logger.debug("Failed to trigger stopped event after run error.", exc_info=True)
-            return None
+        return self._config
 
-    def stop(self):
-        if self._ctx is not None:
-            self._ctx.stop()
+    def _make_hooks(self, config: KaaConfig, profile_name: str) -> RunHooks:
+        """把 kaa 特有的 Sentry、UI 事件与结束动作映射为只读观察者。"""
+        def _on_thread_start() -> None:
+            from kaa.kaa_context import init as kaa_init
+            kaa_init(config, profile_name)
+
+        def _on_context_ready() -> None:
+            # 此时 runner 已调用 init_context()，可以安全写入全局 vars。
+            from kaa.kaa_context import _set_instance
+            instance = self.factory.backend_instance
+            if instance is None:
+                raise RuntimeError('Backend instance was not initialized.')
+            _set_instance(instance)
+
+        def _on_task_start(spec: TaskSpec) -> None:
+            from kaa.util.telemetry import use_sentry, collect_report_context
+            sentry_sdk = use_sentry()
+            try:
+                for key, value in collect_report_context().items():
+                    sentry_sdk.set_tag(key, value)
+            except Exception:
+                logger.warning('Failed to refresh report context.', exc_info=True)
+            self.events.task_status_changed.trigger(spec, 'running')
+
+        def _on_task_finish(result) -> None:
+            if result.status == 'failed' and result.error is not None:
+                handle_exception(result.error, ctx=self._error_ctx, task=result.task, source='task')
+            self.events.task_status_changed.trigger(result.task, 'finished')
+
+        def _on_finish(outcome: RunOutcome) -> None:
+            if outcome.exception is not None:
+                handle_exception(outcome.exception, ctx=self._error_ctx, task=None, source='runner')
+            self._end_game(config)
+            self._active_handle = None
+            self.events.stopped.trigger(outcome.reason, outcome.exception)
+
+        return RunHooks(
+            on_thread_start=_on_thread_start,
+            on_context_ready=_on_context_ready,
+            on_task_start=_on_task_start,
+            on_task_finish=_on_task_finish,
+            on_finish=_on_finish,
+        )
+
+    def _end_game(self, config: KaaConfig) -> None:
+        """运行结束后的应用动作，设备已释放。"""
+        end_game()
+
+    def _make_request(self, tasks: Iterable[TaskSpec], config: KaaConfig, profile_name: str) -> RunRequest:
+        """构造运行请求。kaa 保持单任务失败后继续跑完其余任务。"""
+        return RunRequest(
+            tasks=tuple(tasks),
+            error_policy='continue',
+            hooks=self._make_hooks(config, profile_name),
+        )
+
+    def make_request(self, tasks: Iterable[TaskSpec]) -> RunRequest:
+        """为指定任务构造运行请求，供外部调度器直接交给 runner。"""
+        return self._make_request(tasks, self._refresh_config(), self._profile_name or '')
+
+    def run_all(self) -> RunOutcome:
+        """阻塞运行当前配置下启用的任务。"""
+        config = self._refresh_config()
+        return self.run(self.catalog.resolve(config), config=config)
+
+    def start_all(self) -> RunHandle:
+        """异步运行当前配置下启用的任务。"""
+        config = self._refresh_config()
+        return self.start(self.catalog.resolve(config), config=config)
+
+    def run(self, tasks: Iterable[TaskSpec], *, config: KaaConfig | None = None) -> RunOutcome:
+        """阻塞运行指定任务。"""
+        return self.start(tasks, config=config).wait()
+
+    def start(self, tasks: Iterable[TaskSpec], *, config: KaaConfig | None = None) -> RunHandle:
+        """异步运行指定任务。
+
+        :param tasks: 有序任务序列。
+        :param config: 已读取的配置；为 None 时重新读取。
+        :returns: 可控制、可等待的运行句柄。
+        """
+        if config is None:
+            config = self._refresh_config()
+        assert self._profile_name is not None
+        handle = self.runner.start(self._make_request(tasks, config, self._profile_name))
+        self._active_handle = handle
+        return handle
+
+    def stop(self) -> None:
+        """请求当前运行中断。"""
+        if self._active_handle is not None:
+            self._active_handle.interrupt()

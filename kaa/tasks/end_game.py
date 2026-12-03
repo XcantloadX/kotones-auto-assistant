@@ -3,7 +3,7 @@ import os
 import logging
 
 from ..kaa_context import instance
-from kaa.config import Priority, conf
+from kaa.config import conf
 from kaa.config.base_config import CustomDevice, DmmDevice
 from kaa.constants import GAME_PACKAGE_NAME, PLAYCOVER_BUNDLE_ID
 from kotonebot import task, action, device
@@ -52,7 +52,7 @@ def macos_close():
     app.terminate()
     logger.info('Game closed successfully')
 
-@task('关闭游戏', priority=Priority.END_GAME, run_at='post')
+@task('关闭游戏')
 def end_game():
     """
     游戏结束时执行的任务。

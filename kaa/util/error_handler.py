@@ -26,7 +26,7 @@ _handled_ids: set[int] = set()
 def _crash_recorder(ctx: Any | None) -> 'ScreenRecorder | None':
     """取 ctx.bot 归属的后台录屏器。
 
-    归属 Kaa 实例（``BotContext(bot=self, …)``），多 profile 并发各归其主。
+    归属 Kaa 实例，多 profile 并发各归其主。
     ctx 为空、bot 缺失或非 Kaa 实例（无 ``_recorder``）时返回 None。
     """
     try:
@@ -142,7 +142,7 @@ def handle_exception(
     """统一处理：日志 + 弹窗 + Sentry + ctx 状态。
 
     :param exc: 异常实例
-    :param ctx: BotContext | None（有则设置 has_error/last_exception 并 stop）
+    :param ctx: 轻量运行上下文（有则设置 has_error/last_exception 并 stop）
     :param task: Task | None（有则日志带 task.name，Sentry tag task_name）
     :param source: 来源标签，用于日志前缀（task/runner/global）
     """

@@ -217,5 +217,5 @@ def contest():
 
 if __name__ == '__main__':
     from kaa.main import Kaa
-    from kotonebot.backend.context import tasks_from_id
-    Kaa('config.json').run(tasks_from_id(['contest']))
+    from kaa.tasks import TASK_CATALOG
+    Kaa('config.json').run((TASK_CATALOG.get('contest'),))

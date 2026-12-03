@@ -11,22 +11,22 @@ PageContainer {
 
     readonly property bool ctrl_running:  runCtrl ? runCtrl.running : false
     readonly property bool ctrl_stopping: runCtrl ? runCtrl.isStopping : false
-    property var taskNames: []
+    property var tasks: []
 
-    function reloadTaskNames() {
+    function reloadTasks() {
         if (runCtrl) {
-            taskNames = JSON.parse(runCtrl.allTaskNamesJson())
+            tasks = JSON.parse(runCtrl.allTasksJson())
         } else {
-            taskNames = []
+            tasks = []
         }
     }
 
-    Component.onCompleted: reloadTaskNames()
+    Component.onCompleted: reloadTasks()
 
     Connections {
         target: runCtrl
-        function onTasksChanged() { reloadTaskNames() }
-        function onStateChanged() { reloadTaskNames() }
+        function onTasksChanged() { reloadTasks() }
+        function onStateChanged() { reloadTasks() }
     }
 
     ScrollView {
@@ -49,7 +49,7 @@ PageContainer {
                     implicitHeight: contentHeight
                     width: parent.width
                     clip: true
-                    model: root.taskNames
+                    model: root.tasks
                     spacing: 4
 
                     delegate: ItemDelegate {
@@ -66,11 +66,11 @@ PageContainer {
                                       : "启动"
                                 highlighted: !root.ctrl_running
                                 enabled: !root.ctrl_running
-                                onClicked: runCtrl.runTask(modelData)
+                                onClicked: runCtrl.runTask(modelData.id)
                             }
 
                             Label {
-                                text: modelData
+                                text: modelData.name
                                 font.pixelSize: 15
                                 font.weight: Font.Medium
                                 Layout.fillWidth: true

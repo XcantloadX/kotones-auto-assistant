@@ -20,7 +20,7 @@ class ProgressBridge(QObject):
     回调，在任务状态变化时更新并推送 ``statusText`` / ``progressPercent``
     / ``lastErrorText``。
 
-    回调在 KotoneBot 运行线程触发，通过 Qt 信号机制自动切换到主线程。
+    回调在 runner 运行线程触发，通过 Qt 信号机制自动切换到主线程。
     """
 
     changed = Signal()
@@ -87,7 +87,7 @@ class ProgressBridge(QObject):
         :param status: ``'running'`` 或 ``'finished'``。
         """
         try:
-            task_name = getattr(task, 'name', str(task))
+            task_name = task.name
             if status == 'running':
                 self._status_text = f"运行中: {task_name}"
             elif status == 'finished':
@@ -105,17 +105,16 @@ class ProgressBridge(QObject):
     def _on_stopped(self, reason, exc) -> None:
         """stopped 回调。
 
-        :param reason: BotStopReason 枚举（str, Enum）。
+        :param reason: RunOutcome.reason 字符串。
         :param exc: 异常对象或 None。
         """
         try:
-            reason_name = getattr(reason, 'name', str(reason))
-            if reason_name == 'COMPLETED':
+            if reason == 'completed':
                 self._status_text = "已完成"
                 self._progress_percent = 100
-            elif reason_name == 'USER_REQUEST':
+            elif reason == 'user_request':
                 self._status_text = "已停止"
-            elif reason_name == 'ERROR' and exc is not None:
+            elif reason == 'error' and exc is not None:
                 self._last_error_text = str(exc)
                 self._status_text = "出错"
             self.changed.emit()

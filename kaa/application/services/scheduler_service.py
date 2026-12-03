@@ -6,20 +6,13 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal, Slot, QTimer
 
 from kaa.config import manager as config_manager
-from kaa.config.scheduler import (
-    SchedulerConfig,
-    ScheduleEntry,
-    should_fire,
-    compute_next_run,
-    format_trigger_desc,
-)
+from kaa.config.scheduler import ScheduleEntry, due_entries
 
 if TYPE_CHECKING:
     from kaa.application.ui.controllers.tab_manager import TabManager
@@ -85,37 +78,28 @@ class SchedulerService(QObject):
         valid_profiles = set(config_manager.list_profiles())
         self._invalid_entries = [
             e.id for e in config.entries
-            if e.profile_name not in valid_profiles
+            if e.target not in valid_profiles
         ]
 
     def _tick(self) -> None:
         """主循环 tick（主线程 QTimer 回调）。"""
         now = self._now()
         config = config_manager.read_scheduler()
+        # profile 可被运行时新建 / 删除，每次 tick 重新校验，避免静默跳过被删条目。
+        self._validate_entries()
 
-        for entry in config.entries:
-            if not entry.enabled:
-                continue
+        for entry in due_entries(config.entries, now):
             if entry.id in self._invalid_entries:
-                continue
-            if not should_fire(entry, now):
                 continue
 
             # 同 profile 忙 → 跳过
-            if entry.skip_if_running and self._tab_manager.isTabOpen(entry.profile_name):
-                ts = None
-                for i in range(len(self._tab_manager._tabs)):
-                    e = self._tab_manager._tabs[i]
-                    if e.config_name == entry.profile_name:
-                        ts = e.session.task_service
-                        break
-                if ts is not None and ts.is_running():
-                    self.entrySkipped.emit(entry.id, entry.profile_name, '任务运行中')
-                    continue
+            if self._tab_manager.is_profile_running(entry.target):
+                self.entrySkipped.emit(entry.id, entry.target, '任务运行中')
+                continue
 
             # 调度器自身忙 → 跳过
-            if entry.profile_name in self._busy:
-                self.entrySkipped.emit(entry.id, entry.profile_name, '调度器忙碌')
+            if entry.target in self._busy:
+                self.entrySkipped.emit(entry.id, entry.target, '调度器忙碌')
                 continue
 
             # dispatch
@@ -123,52 +107,54 @@ class SchedulerService(QObject):
 
     def _dispatch(self, entry: ScheduleEntry) -> None:
         """在后台线程执行 entry。"""
-        self._busy.add(entry.profile_name)
-        self.entryTriggered.emit(entry.id, entry.profile_name)
+        self._busy.add(entry.target)
+        self._mark_attempt(entry)
+        self.entryTriggered.emit(entry.id, entry.target)
 
         def _run() -> None:
+            session = None
+            temporary = False
             try:
-                session = None
-                tab_manager = self._tab_manager
-
-                # 复用已打开的 tab session
-                tab_entry = None
-                for t in tab_manager._tabs:
-                    if t.config_name == entry.profile_name:
-                        tab_entry = t
-                        break
-
-                if tab_entry is not None:
-                    session = tab_entry.session
-                else:
-                    # 创建临时 session
+                # 复用已打开的 tab session；否则创建临时 session
+                session = self._tab_manager.session_for_profile(entry.target)
+                if session is None:
                     from kaa.application.ui.kaa_session import KaaSession
-                    session = KaaSession(entry.profile_name)
+                    session = KaaSession(entry.target)
                     session.initialize()
+                    temporary = True
 
+                kaa = session.kaa
                 ts = session.task_service
-                if ts is None:
-                    raise RuntimeError(f"No task_service for profile '{entry.profile_name}'")
+                if kaa is None or ts is None:
+                    raise RuntimeError(f"No task_service for profile '{entry.target}'")
 
-                ts.start_all_tasks()
-                # 等待任务完成
-                while session.is_running:
-                    time.sleep(0.5)
+                request = kaa.make_request(tuple(kaa.catalog.resolve(kaa.config)))
+                handle = session.runner.start(request)
+                ts.attach_handle(handle)
+                handle.wait()
 
                 # 写回 last_run
                 self._update_last_run(entry)
-
-                if tab_entry is None and session is not None:
-                    session.destroy()
-
-                self.entryFinished.emit(entry.id, entry.profile_name)
+                self.entryFinished.emit(entry.id, entry.target)
             except Exception as exc:
-                logger.exception("Scheduler dispatch failed for '%s'", entry.profile_name)
-                self.entryFailed.emit(entry.id, entry.profile_name, str(exc))
+                logger.exception("Scheduler dispatch failed for '%s'", entry.target)
+                self.entryFailed.emit(entry.id, entry.target, str(exc))
             finally:
-                self._busy.discard(entry.profile_name)
+                if temporary and session is not None:
+                    session.destroy()
+                self._busy.discard(entry.target)
 
         threading.Thread(target=_run, daemon=True).start()
+
+    def _mark_attempt(self, entry: ScheduleEntry) -> None:
+        """记录尝试时间，无论成败，避免失败后的重试风暴。"""
+        config = config_manager.read_scheduler()
+        for e in config.entries:
+            if e.id == entry.id:
+                e.last_attempt = self._now().isoformat()
+                break
+        config_manager.write_scheduler(config)
+        self.configChanged.emit()
 
     def _update_last_run(self, entry: ScheduleEntry) -> None:
         """更新 entry 的 last_run 并写盘。"""

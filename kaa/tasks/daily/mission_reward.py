@@ -3,7 +3,6 @@ import logging
 
 from kaa.tasks import R
 
-from kaa.config import Priority
 from ..actions.scenes import goto_home
 from kotonebot import device, task, action, sleep
 from kotonebot.backend.loop import Loop
@@ -102,7 +101,7 @@ def claim_event_reward():
     # TODO: 领取活动奖励
     pass
 
-@task('领取任务奖励', priority=Priority.CLAIM_MISSION_REWARD)
+@task('领取任务奖励')
 def mission_reward():
     """
     领取任务奖励

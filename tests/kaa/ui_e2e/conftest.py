@@ -460,7 +460,10 @@ class FakeRunController(QObject):
         self._task = ""
         self._end_action = "nothing"
         self.taskModel: list[JsonValue] = []
-        self.task_names: list[str] = ["任务A", "任务B"]
+        self.task_items: list[dict[str, str]] = [
+            {"id": "task_a", "name": "任务A"},
+            {"id": "task_b", "name": "任务B"},
+        ]
         self.calls: list[Call] = []
 
     running = Property(bool, lambda s: s._running, notify=stateChanged)
@@ -482,14 +485,14 @@ class FakeRunController(QObject):
         return self._paused
 
     @Slot(result=str)
-    def allTaskNamesJson(self) -> str:
-        return json.dumps(self.task_names, ensure_ascii=False)
+    def allTasksJson(self) -> str:
+        return json.dumps(self.task_items, ensure_ascii=False)
 
     @Slot(str)
-    def runTask(self, n: str) -> None:
-        self.calls.append(("runTask", str(n)))
+    def runTask(self, task_id: str) -> None:
+        self.calls.append(("runTask", str(task_id)))
         self._running = True
-        self._task = str(n)
+        self._task = str(task_id)
         self.stateChanged.emit()
 
     @Slot()

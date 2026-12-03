@@ -11,7 +11,7 @@ from kotonebot import task, action, sleep, device, ocr
 
 from kaa.tasks import R
 from .actions.loading import loading
-from kaa.config import Priority, conf
+from kaa.config import conf
 from .actions.scenes import at_home, goto_home
 from .actions.commu import handle_unread_commu
 from kaa.tasks.common import skip
@@ -210,10 +210,10 @@ def windows_launch():
                 except Exception as e:
                     logger.exception('Failed to disable Gakumas Localify: %s', e)
     
-    from kotonebot.interop.win import Win32Window
+    from kotonebot.interop.window import WindowManager, WindowQuery
 
     def _game_window_exists() -> bool:
-        return Win32Window.find_window('title', 'gakumas') is not None
+        return bool(WindowManager.default().find_all(WindowQuery(title='gakumas')))
 
     if _game_window_exists():
         logger.debug('Game already started.')
@@ -260,7 +260,7 @@ def macos_launch():
     app.launch()
     app.wait_available(timeout=120)
 
-@task('启动游戏', priority=Priority.START_GAME)
+@task('启动游戏')
 def start_game():
     """
     启动游戏，直到游戏进入首页为止。

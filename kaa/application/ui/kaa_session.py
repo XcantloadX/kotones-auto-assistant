@@ -89,6 +89,11 @@ class KaaSession:
         return self._task_service
 
     @property
+    def runner(self):
+        """当前 profile 的任务运行器。"""
+        return self._kaa.runner if self._kaa is not None else None
+
+    @property
     def produce_solution_service(self):
         return self._produce_solution_service
 

@@ -157,30 +157,30 @@ class RunController(QObject):
             self.operationFailed.emit(str(e))
 
     @Slot(str)
-    def runTask(self, name: str) -> None:
+    def runTask(self, task_id: str) -> None:
         ts = self._session.task_service
         if ts is None:
             self.operationFailed.emit("会话尚未初始化")
             return
         try:
-            ts.start_single_task(name)
+            ts.start_single_task(task_id)
             self.stateChanged.emit()
         except Exception as e:
-            logger.exception("Failed to run task '%s'", name)
+            logger.exception("Failed to run task '%s'", task_id)
             self.operationFailed.emit(str(e))
 
     # ── 数据查询 ──────────────────────────────────────────────
 
     @Slot(result=str)
-    def allTaskNamesJson(self) -> str:
-        """返回所有可单独执行的任务名称列表 JSON。"""
+    def allTasksJson(self) -> str:
+        """返回所有可单独执行的任务列表 JSON：``[{id, name}, ...]``。"""
         ts = self._session.task_service
         if ts is None:
             return "[]"
         try:
-            return json.dumps(ts.get_all_task_names(), ensure_ascii=False)
+            return json.dumps(ts.get_all_tasks(), ensure_ascii=False)
         except Exception:
-            logger.exception("Failed to build allTaskNamesJson")
+            logger.exception("Failed to build allTasksJson")
             return "[]"
 
     # ── 即时写入 ─────────────────────────────────────────────
@@ -219,10 +219,11 @@ class RunController(QObject):
 
     def _batch_set_enabled(self, value: bool, exclude: str | None = None) -> None:
         """批量设置所有任务启用状态，可选排除某个 key。"""
-        from kaa.tasks import TASK_REGISTRY
+        from kaa.tasks import TASK_CATALOG, TASK_CONFIG_NAMES
         items = []
-        for key, info in TASK_REGISTRY.items():
-            config_name = info.config_name
+        for spec in TASK_CATALOG.all():
+            key = spec.id
+            config_name = TASK_CONFIG_NAMES.get(key)
             if config_name is None:
                 continue
             dot_path = 'tasks.%s.enabled' % config_name

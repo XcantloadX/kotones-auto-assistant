@@ -15,7 +15,7 @@ import logging
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt
 
 from kaa.application.services.config_service import ConfigService, _get_dot_path
-from kaa.tasks import TASK_REGISTRY
+from kaa.tasks import TASK_CATALOG, TASK_CONFIG_NAMES
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +59,12 @@ class TaskEnabledModel(QAbstractListModel):
     def _rebuild(self):
         config = self._cs.get_config()
         items = []
-        for key, info in TASK_REGISTRY.items():
-            config_name = info.config_name
+        for spec in TASK_CATALOG.all():
+            key = spec.id
+            config_name = TASK_CONFIG_NAMES.get(key)
             if config_name is None:
                 continue
-            task_obj = info.func.task
-            name = task_obj.name
+            name = spec.name
             path = 'tasks.%s.enabled' % config_name
             enabled = bool(_get_dot_path(config, path))
             items.append({
