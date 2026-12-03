@@ -40,7 +40,6 @@ HISTORY_LIMIT = 50
 
 DOWNLOAD_NOTE = """## 下载说明
 已安装用户可直接启动程序，自动更新到最新版本，无需重复下载。
-新用户可通过 PyPI 安装：`pip install ksaa`。
 本 Release 附有 wheel 与 sdist 构建产物，可用于离线安装。"""
 
 _VERSION_RE = re.compile(
