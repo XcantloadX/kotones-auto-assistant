@@ -66,7 +66,6 @@ def build_resolution_error_message(screen_size: tuple[int, int]) -> str:
 class KaaDeviceFactory:
     def __init__(self):
         self.backend_instance: Instance | None = None
-        self.target_screenshot_interval: float | None = None
 
     def __call__(self) -> Device:
         from kaa.kaa_context import conf as get_conf  # noqa: PLC0415
@@ -78,8 +77,6 @@ class KaaDeviceFactory:
 
         与 ``__call__`` 等价，但不依赖 ``kaa_context.conf()`` 的线程局部状态。
         """
-        self.target_screenshot_interval = config.backend.target_screenshot_interval
-
         from kotonebot.config.config import conf
         from kotonebot.client.scaler import PortraitGameScaler
         conf().device.default_scaler_factory = lambda: PortraitGameScaler()
@@ -467,6 +464,7 @@ class Kaa:
         return RunRequest(
             tasks=tuple(tasks),
             error_policy='continue',
+            target_screenshot_interval=config.backend.target_screenshot_interval,
             hooks=self._make_hooks(config, profile_name),
         )
 
