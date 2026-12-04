@@ -222,12 +222,17 @@ class KaaDeviceFactory:
             from kotonebot.client.host.protocol import MaaWin32HostConfig  # noqa: PLC0415
             from kotonebot.interop.window import WindowQuery  # noqa: PLC0415
             query = WindowQuery(title='gakumas')
+            from kotonebot.client.implements import MaaWin32InputMethodEnum, MaaWin32ScreencapMethodEnum
             if impl_name == 'windows_native':
                 # 前台挂机：GDI/DXGI 截图 + 抢占式前台输入，要求窗口保持可见。
-                host_conf = MaaWin32HostConfig.foreground(window_query=query)
+                host_conf = MaaWin32HostConfig(
+                    window_query=query,
+                    screencap_method=int(MaaWin32ScreencapMethodEnum.ScreenDC | MaaWin32ScreencapMethodEnum.DXGI_DesktopDup_Window),
+                    mouse_method=int(MaaWin32InputMethodEnum.Seize),
+                    keyboard_method=int(MaaWin32InputMethodEnum.Seize),
+                )
             elif impl_name == 'windows_background':
                 # 后台挂机（窗口）：Maa SendMessage 输入，不抢焦点。
-                from kotonebot.client.implements import MaaWin32InputMethodEnum  # noqa: PLC0415
                 host_conf = MaaWin32HostConfig(
                     window_query=query,
                     mouse_method=MaaWin32InputMethodEnum.SendMessageWithWindowPos,
@@ -235,7 +240,6 @@ class KaaDeviceFactory:
                 )
             elif impl_name == 'windows_background_cursor':
                 # 后台挂机（鼠标）：Maa SendMessage 输入（携带光标位置），不抢焦点。
-                from kotonebot.client.implements import MaaWin32InputMethodEnum  # noqa: PLC0415
                 host_conf = MaaWin32HostConfig(
                     window_query=query,
                     mouse_method=MaaWin32InputMethodEnum.SendMessageWithCursorPos,
