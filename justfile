@@ -22,9 +22,9 @@ resource:
 devtool:
     kbot devtools
 
-# Check and create virtual environment
-env:
-    #!{{shebang_pwsh}}
+# Sync dependencies with uv and generate resources
+setup:
+    uv sync --extra dev
     python tools/make_resources.py
 
 generate-metadata:
@@ -38,15 +38,15 @@ generate-metadata:
     with open(metadata_path, "w", encoding="utf-8") as f:
         f.write(f'CHANGELOG = """\n{content}\n"""')
 
-# Package KAA
-@package: env generate-metadata
+# Build KAA wheel
+@wheel: generate-metadata
     python tools/make_resources.py -p # Make R.py in production mode
 
     Write-Host "Removing old build files..."
     if (Test-Path dist) { Remove-Item -Recurse -Force dist }
     if (Test-Path build) { Remove-Item -Recurse -Force build }
-    Write-Host "Packaging KAA..."
-    @python -m build
+    Write-Host "Building KAA wheel..."
+    @uv build --wheel
 
     python tools/make_resources.py # Make R.py in development mode
 
@@ -54,17 +54,17 @@ generate-metadata:
 publish:
     # if (git diff-index --quiet HEAD) { } else { Write-Host "Error: Commit all changes before publishing"; exit 1 }
     @Write-Host "Uploading to PyPI..."
-    twine upload dist/* -u __token__ -p $env:PYPI_TOKEN
+    uv publish --token $env:PYPI_TOKEN
 
 # Upload to PyPI-Test
-publish-test: package
+publish-test: wheel
     @Write-Host "Uploading to PyPI-Test..."
-    twine upload --repository testpypi dist/* -u __token__ -p $env:PYPI_TEST_TOKEN
+    uv publish --publish-url https://test.pypi.org/legacy/ --token $env:PYPI_TEST_TOKEN
 
 # 
-build-bootstrap:
+launcher:
     #!{{shebang_pwsh}}
-    echo "Building bootstrap..."
+    echo "Building launcher..."
     # 构建 Python
     cd bootstrap
     python -m zipapp kaa-bootstrap
@@ -79,5 +79,5 @@ build-bootstrap:
         Write-Host "MSBuild not found. Please install Visual Studio or build kaa-wrapper manually."
     }
 
-# Build kaa and bootstrap
-build: package build-bootstrap
+# Build kaa wheel and launcher
+build: wheel launcher
