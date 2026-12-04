@@ -1,3 +1,6 @@
 [submodule "submodules/GkmasObjectManager"]
 	path = submodules/GkmasObjectManager
 	url = https://github.com/AllenHeartcore/GkmasObjectManager.git
+[submodule "vendor/kotonebot"]
+	path = vendor/kotonebot
+	url = https://github.com/XcantloadX/kotonebot.git

@@ -24,7 +24,7 @@ devtool:
 
 # Sync dependencies with uv and generate resources
 setup:
-    uv sync --extra dev
+    uv sync
     python tools/make_resources.py
 
 generate-metadata:

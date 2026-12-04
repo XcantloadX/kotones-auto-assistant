@@ -8,8 +8,7 @@
    cd kotones-auto-assistant
    # 创建 Python 3.10 环境
    # 这里以 uv 为例，你也可以使用 conda、pyenv 等
-   uv sync --extra dev
-   # 或者 pip install -e .[dev]
+   uv sync
    just init # 必须先激活环境，再执行
    ```
 4. 至少运行一次主程序：

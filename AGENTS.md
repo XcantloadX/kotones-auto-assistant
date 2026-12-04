@@ -27,7 +27,7 @@ Kotones Auto Assistant (ksaa, 琴音小助手) — 《学园偶像大师》(学�
 
 版本号为日期递增式 `vYYYY.M.N`（N 为当月序号，如 `v2026.9.8`），`docs/CHANGELOG.md` 顶部小节在功能开发时先写好。
 
-1. **bump**：只改两个文件各一行，改完后 `uv sync --extra dev`
+1. **bump**：只改两个文件各一行，改完后 `uv sync`
    - `pyproject.toml` → `version = "vX.Y.Z"`（带 `v` 前缀）
    - `uv.lock` 中 `ksaa` 包条目 → `version = "X.Y.Z"`（不带 `v`）
 2. **commit**：在 `release/vYYYY.M` 分支提交，信息格式 `chore: vX.Y.Z 更新`
@@ -41,4 +41,4 @@ Kotones Auto Assistant (ksaa, 琴音小助手) — 《学园偶像大师》(学�
    - 推送 tag 触发 `.github/workflows/publish.yml`：生成 `kaa/metadata.py` 与资源代码 → 构建 wheel + sdist → 发布 PyPI（Trusted Publishing OIDC）→ 创建草稿 Release（附 wheel/sdist 与 `tools/release_notes.py` 生成的说明）
    - tag 与项目版本不一致时工作流直接失败；PyPI 项目需预先配置本仓库的 trusted publisher
    - 手动触发 `workflow_dispatch` 可只构建、只发 PyPI 或只建 Release
-   - 本地完整构建仍可用 `just build`（= `just package` + `just build-bootstrap`）；前置为 `just` 已安装、Python 3.10 环境并 `uv sync --extra dev`
+   - 本地完整构建仍可用 `just build`（= `just package` + `just build-bootstrap`）；前置为 `just` 已安装、Python 3.10 环境并 `uv sync`

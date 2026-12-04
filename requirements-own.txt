@@ -1,0 +1,31 @@
+# Image Processing & OCR
+opencv-python~=4.10
+av>=14.0
+rapidocr_onnxruntime~=1.4
+ddddocr==1.6.1
+thefuzz~=0.22
+# Adb Control
+adbutils~=2.8
+uiautomator2~=3.2
+# GUI
+PySide6~=6.7
+# Configuration
+pydantic~=2.10
+# Game data download
+requests~=2.32
+zstandard~=0.25
+# Other
+click~=8.1
+typing-extensions~=4.12
+python-dotenv~=1.0.1
+# ImportError: DLL load failed while importing onnxruntime_pybind11_state
+onnxruntime~=1.14.0
+# A module that was compiled using NumPy 1.x cannot be run in NumPy 2.0.0 as it may crash.
+numpy<2.0
+# For DMM version
+pywin32==310; sys_platform == 'win32'
+win11toast~=0.35; sys_platform == 'win32'
+keyboard~=0.13.5
+sentry-sdk>=2.52.0
+psutil~=6.1
+faiss-cpu>=1.14.3

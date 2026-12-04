@@ -27,19 +27,6 @@ wheels = [
 ]
 
 [[package]]
-name = "ahk"
-version = "1.8.4"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "jinja2", marker = "sys_platform == 'win32'" },
-    { name = "typing-extensions", marker = "sys_platform == 'win32'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/87/80/0ecedbb6dfa2540b9aeda5ff07a3e4274339a4707aa36af16a8e2a86308d/ahk-1.8.4.tar.gz", hash = "sha256:675f864a7818361925592dc876fe7ac046d18eafef72a9ce7b2c19179b8d96ab", size = 133742, upload-time = "2025-04-02T19:46:48.193Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/aa/9f/4455c53091281eb36b70acaca4d6e2944be6624900916b97038f5cff1457/ahk-1.8.4-py3-none-any.whl", hash = "sha256:4f31b77f94a6156302c3d155fad52f010e4e7eeaa7148606d1415a1f98f3a739", size = 124871, upload-time = "2025-04-02T19:46:46.843Z" },
-]
-
-[[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
 source = { registry = "https://pypi.org/simple" }
@@ -959,7 +946,7 @@ wheels = [
 [[package]]
 name = "kotonebot"
 version = "0.23.0"
-source = { registry = "https://pypi.org/simple" }
+source = { editable = "vendor/kotonebot" }
 dependencies = [
     { name = "ksaa-res" },
     { name = "maafw" },
@@ -972,17 +959,8 @@ dependencies = [
     { name = "rapidocr-onnxruntime" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2a/c0/287f8bccdcf60f2b52b2e51ce2219cbcb49eb3ff1505eaa7a8bfe6d35f9a/kotonebot-0.23.0.tar.gz", hash = "sha256:233daf1269f8c37f7fc87c266ec5b795963e33f6815cd6260aa5a06795134632", size = 1651980, upload-time = "2026-12-02T11:26:56.496Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/74/ad/88c5410858f0f6bd29b8561810928a60ed46738775d72e2dd13dfd2583b6/kotonebot-0.23.0-py3-none-any.whl", hash = "sha256:f177415da041a4a424fe5ec1825bcf2a51cb7e776f7535ac9a1606c972a7b76a", size = 1725440, upload-time = "2026-12-02T11:26:55.087Z" },
-]
 
 [package.optional-dependencies]
-android = [
-    { name = "adbutils" },
-    { name = "av" },
-    { name = "uiautomator2" },
-]
 dev = [
     { name = "build" },
     { name = "dataclass-wizard" },
@@ -1000,11 +978,60 @@ dev = [
     { name = "uvicorn" },
     { name = "websockets" },
 ]
-windows = [
-    { name = "ahk", marker = "sys_platform == 'win32'" },
-    { name = "psutil", marker = "sys_platform == 'win32'" },
-    { name = "pywin32", marker = "sys_platform == 'win32'" },
-    { name = "win11toast", marker = "sys_platform == 'win32'" },
+
+[package.metadata]
+requires-dist = [
+    { name = "adbutils", marker = "extra == 'android'", specifier = ">=2.8" },
+    { name = "av", marker = "extra == 'android'", specifier = ">=14.0" },
+    { name = "build", marker = "extra == 'dev'" },
+    { name = "dataclass-wizard", marker = "extra == 'dev'" },
+    { name = "fastapi", marker = "extra == 'dev'", specifier = "~=0.115" },
+    { name = "jinja2", marker = "extra == 'dev'", specifier = "~=3.1" },
+    { name = "kotonebot", extras = ["android", "dev", "docs"], marker = "sys_platform == 'linux' and extra == 'all'" },
+    { name = "kotonebot", extras = ["android", "macos", "dev", "docs"], marker = "sys_platform == 'darwin' and extra == 'all'" },
+    { name = "kotonebot", extras = ["android", "windows", "dev", "docs"], marker = "sys_platform == 'win32' and extra == 'all'" },
+    { name = "ksaa-res", specifier = "==0.2" },
+    { name = "litellm", marker = "extra == 'dev'", specifier = ">=1.60,<2.0" },
+    { name = "maafw", specifier = ">=5.14.2" },
+    { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6" },
+    { name = "mkdocs-material", marker = "extra == 'docs'", specifier = ">=9.6" },
+    { name = "mkdocstrings", extras = ["python"], marker = "extra == 'docs'", specifier = ">=0.30" },
+    { name = "mouse", specifier = ">=0.7.1,<0.8" },
+    { name = "numpy" },
+    { name = "onnxruntime", specifier = ">=1.14,<2.0" },
+    { name = "opencv-python", specifier = ">=4.10,<5.0" },
+    { name = "psutil", marker = "extra == 'dev'", specifier = "~=6.1" },
+    { name = "psutil", marker = "extra == 'windows'", specifier = ">=6.1" },
+    { name = "pydantic", specifier = ">=2.10,<3.0" },
+    { name = "pygls", marker = "extra == 'dev'", specifier = "~=2.0" },
+    { name = "pyobjc-framework-applicationservices", marker = "extra == 'macos'", specifier = ">=12.1" },
+    { name = "pyobjc-framework-cocoa", marker = "extra == 'macos'", specifier = ">=12.1" },
+    { name = "pyobjc-framework-quartz", marker = "extra == 'macos'", specifier = ">=12.1" },
+    { name = "python-dotenv", specifier = ">=1.0,<2.0" },
+    { name = "python-multipart", marker = "extra == 'dev'", specifier = "~=0.0" },
+    { name = "pywin32", marker = "sys_platform == 'win32' and extra == 'windows'" },
+    { name = "rapidocr-onnxruntime", specifier = ">=1.4,<2.0" },
+    { name = "rich", marker = "extra == 'dev'", specifier = "~=13.9" },
+    { name = "snakeviz", marker = "extra == 'dev'" },
+    { name = "tomli", marker = "python_full_version < '3.11' and extra == 'dev'" },
+    { name = "tqdm", marker = "extra == 'dev'", specifier = "~=4.67" },
+    { name = "twine", marker = "extra == 'dev'", specifier = "~=6.1" },
+    { name = "typing-extensions", specifier = ">=4.12" },
+    { name = "uiautomator2", marker = "extra == 'android'", specifier = ">=3.2" },
+    { name = "uvicorn", marker = "extra == 'dev'", specifier = "~=0.34" },
+    { name = "websockets", marker = "extra == 'dev'", specifier = "~=14.1" },
+    { name = "win11toast", marker = "sys_platform == 'win32' and extra == 'windows'", specifier = ">=0.35" },
+]
+provides-extras = ["android", "windows", "macos", "dev", "docs", "all"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "black", specifier = ">=24.0.0" },
+    { name = "isort", specifier = ">=5.0.0" },
+    { name = "pytest", specifier = ">=8.0.0" },
+    { name = "pytest-cov", specifier = ">=4.0.0" },
+    { name = "pytest-xdist", specifier = ">=3.0.0" },
+    { name = "ruff", specifier = ">=0.2.0" },
 ]
 
 [[package]]
@@ -1018,9 +1045,9 @@ dependencies = [
     { name = "ddddocr" },
     { name = "faiss-cpu" },
     { name = "keyboard" },
-    { name = "kotonebot", extra = ["android"] },
-    { name = "kotonebot", extra = ["windows"], marker = "sys_platform == 'win32'" },
-    { name = "maafw", marker = "sys_platform == 'win32'" },
+    { name = "ksaa-res" },
+    { name = "maafw" },
+    { name = "mouse" },
     { name = "numpy" },
     { name = "onnxruntime" },
     { name = "opencv-python" },
@@ -1039,7 +1066,7 @@ dependencies = [
     { name = "zstandard" },
 ]
 
-[package.optional-dependencies]
+[package.dev-dependencies]
 dev = [
     { name = "build" },
     { name = "coverage" },
@@ -1068,54 +1095,68 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "adbutils", specifier = "~=2.8" },
+    { name = "adbutils", specifier = ">=2.8" },
     { name = "av", specifier = ">=14.0" },
-    { name = "build", marker = "extra == 'dev'", specifier = "==1.2.2.post1" },
     { name = "click", specifier = "~=8.1" },
-    { name = "coverage", marker = "extra == 'dev'" },
-    { name = "cryptography", marker = "extra == 'dev'", specifier = "==42.0.0" },
-    { name = "dataclasses-json", marker = "extra == 'dev'", specifier = "==0.6.7" },
     { name = "ddddocr", specifier = "==1.6.1" },
     { name = "faiss-cpu", specifier = ">=1.14.3" },
-    { name = "flask", marker = "extra == 'dev'", specifier = "==3.1.2" },
-    { name = "jinja2", marker = "extra == 'dev'", specifier = "==3.1.5" },
     { name = "keyboard", specifier = "~=0.13.5" },
-    { name = "kotonebot", extras = ["android"], specifier = "==0.23.0" },
-    { name = "kotonebot", extras = ["dev"], marker = "extra == 'dev'" },
-    { name = "kotonebot", extras = ["windows"], marker = "sys_platform == 'win32'", specifier = "==0.23.0" },
-    { name = "maafw", marker = "sys_platform == 'win32'", specifier = ">=5.14.2" },
+    { name = "ksaa-res", specifier = "==0.2" },
+    { name = "maafw", specifier = ">=5.14.2" },
+    { name = "mouse", specifier = ">=0.7.1,<0.8" },
+    { name = "numpy" },
     { name = "numpy", specifier = "<2.0" },
     { name = "onnxruntime", specifier = "~=1.14.0" },
+    { name = "onnxruntime", specifier = ">=1.14,<2.0" },
     { name = "opencv-python", specifier = "~=4.10" },
-    { name = "pandas", marker = "extra == 'dev'", specifier = "==2.3.3" },
-    { name = "pillow", marker = "extra == 'dev'", specifier = "==11.3.0" },
-    { name = "protobuf", marker = "extra == 'dev'", specifier = "==6.33.1" },
+    { name = "opencv-python", specifier = ">=4.10,<5.0" },
     { name = "psutil", specifier = "~=6.1" },
     { name = "pydantic", specifier = "~=2.10" },
-    { name = "pydub", marker = "extra == 'dev'", specifier = "==0.25.1" },
-    { name = "pyinstaller", marker = "extra == 'dev'", specifier = "==6.11.1" },
-    { name = "pypika", marker = "extra == 'dev'", specifier = "==0.48.9" },
+    { name = "pydantic", specifier = ">=2.10,<3.0" },
     { name = "pyside6", specifier = "~=6.7" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = "==7.4.2" },
-    { name = "pytest-qt", marker = "extra == 'dev'", specifier = ">=4.4,<5" },
     { name = "python-dotenv", specifier = "~=1.0.1" },
+    { name = "python-dotenv", specifier = ">=1.0,<2.0" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "pywin32", marker = "sys_platform == 'win32'", specifier = "==310" },
-    { name = "pyyaml", marker = "extra == 'dev'", specifier = "==6.0.2" },
     { name = "rapidocr-onnxruntime", specifier = "~=1.4" },
+    { name = "rapidocr-onnxruntime", specifier = ">=1.4,<2.0" },
     { name = "requests", specifier = "~=2.32" },
-    { name = "requests", marker = "extra == 'dev'", specifier = "==2.32.5" },
-    { name = "rich", marker = "extra == 'dev'", specifier = "~=13.9" },
     { name = "sentry-sdk", specifier = ">=2.52.0" },
-    { name = "snakeviz", marker = "extra == 'dev'", specifier = "==2.2.2" },
     { name = "thefuzz", specifier = "~=0.22" },
-    { name = "tqdm", marker = "extra == 'dev'", specifier = "==4.67.1" },
-    { name = "twine", marker = "extra == 'dev'", specifier = "==6.1.0" },
     { name = "typing-extensions", specifier = "~=4.12" },
+    { name = "typing-extensions", specifier = ">=4.12" },
     { name = "uiautomator2", specifier = "~=3.2" },
-    { name = "unitypy", marker = "extra == 'dev'", specifier = "==1.21.3" },
+    { name = "uiautomator2", specifier = ">=3.2" },
     { name = "win11toast", marker = "sys_platform == 'win32'", specifier = "~=0.35" },
+    { name = "win11toast", marker = "sys_platform == 'win32'", specifier = ">=0.35" },
     { name = "zstandard", specifier = "~=0.25" },
 ]
-provides-extras = ["dev"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "build", specifier = "==1.2.2.post1" },
+    { name = "coverage" },
+    { name = "cryptography", specifier = "==42.0.0" },
+    { name = "dataclasses-json", specifier = "==0.6.7" },
+    { name = "flask", specifier = "==3.1.2" },
+    { name = "jinja2", specifier = "==3.1.5" },
+    { name = "kotonebot", extras = ["dev"], editable = "vendor/kotonebot" },
+    { name = "pandas", specifier = "==2.3.3" },
+    { name = "pillow", specifier = "==11.3.0" },
+    { name = "protobuf", specifier = "==6.33.1" },
+    { name = "pydub", specifier = "==0.25.1" },
+    { name = "pyinstaller", specifier = "==6.11.1" },
+    { name = "pypika", specifier = "==0.48.9" },
+    { name = "pytest", specifier = "==7.4.2" },
+    { name = "pytest-qt", specifier = ">=4.4,<5" },
+    { name = "pyyaml", specifier = "==6.0.2" },
+    { name = "requests", specifier = "==2.32.5" },
+    { name = "rich", specifier = "~=13.9" },
+    { name = "snakeviz", specifier = "==2.2.2" },
+    { name = "tqdm", specifier = "==4.67.1" },
+    { name = "twine", specifier = "==6.1.0" },
+    { name = "unitypy", specifier = "==1.21.3" },
+]
 
 [[package]]
 name = "ksaa-res"
