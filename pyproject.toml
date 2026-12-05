@@ -83,6 +83,9 @@ only-include = [
     "hatch_meta.py",
     "hatch_build.py",
     "requirements-own.txt",
+    # wheel 构建会 force-include kotonebot 包，hatch_meta.py 还会读取它的 pyproject
+    "vendor/kotonebot/kotonebot",
+    "vendor/kotonebot/pyproject.toml",
 ]
 artifacts = [
     "kaa/sprites",
