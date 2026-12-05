@@ -35,8 +35,11 @@ jobs:
         with:
           # 版本号/发布说明都依赖完整历史与全部 tag
           fetch-depth: 0
-          # hatch_meta.py 会读取 vendor/kotonebot/pyproject.toml，必须拉取子模块
-          submodules: recursive
+
+      - name: Check out vendored kotonebot
+        # hatch_meta.py / hatch_build.py 依赖 vendor/kotonebot 内容。
+        # 只拉这一个子模块且用 depth=1，避免 fetch-depth: 0 把子模块完整历史也拉下来。
+        run: git submodule update --init --depth 1 vendor/kotonebot
 
       - name: Set up Python
         uses: actions/setup-python@v5
