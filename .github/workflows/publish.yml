@@ -35,6 +35,8 @@ jobs:
         with:
           # 版本号/发布说明都依赖完整历史与全部 tag
           fetch-depth: 0
+          # hatch_meta.py 会读取 vendor/kotonebot/pyproject.toml，必须拉取子模块
+          submodules: recursive
 
       - name: Set up Python
         uses: actions/setup-python@v5
