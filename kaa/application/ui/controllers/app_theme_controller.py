@@ -1,14 +1,26 @@
 import sys
 from PySide6.QtCore import QObject, Property, Signal, Slot
-from kaa.config import manager as config_manager
+
+from kotonebot.app.profile import ProfileStore
+
 from kaa.application.ui.platform_win32 import resolve_window_style
+from kaa.config.schema import KaaConfig
+from kaa.config.shared import KaaSharedSettings
 
 
 class AppThemeController(QObject):
     windowStyleChanged = Signal()
 
+    def __init__(
+        self,
+        store: ProfileStore[KaaConfig, KaaSharedSettings],
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._store = store
+
     def _get_window_style(self) -> str:
-        style = config_manager.read_shared().interface.window_style
+        style = self._store.read_shared().interface.window_style
         if sys.platform != 'win32':
             return 'solid'
         if style in ('mica', 'acrylic', 'blur', 'solid'):

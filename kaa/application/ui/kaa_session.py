@@ -6,6 +6,10 @@ import logging
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from kotonebot.app.profile import ProfileStore
+
+    from kaa.config.schema import KaaConfig
+    from kaa.config.shared import KaaSharedSettings
     from kaa.main.kaa import Kaa
 
 logger = logging.getLogger(__name__)
@@ -14,11 +18,17 @@ logger = logging.getLogger(__name__)
 class KaaSession:
     """管理一个 profile 的 Kaa 实例和所有服务的生命周期。"""
 
-    def __init__(self, profile_name: str) -> None:
+    def __init__(
+        self,
+        profile_name: str,
+        store: 'ProfileStore[KaaConfig, KaaSharedSettings]',
+    ) -> None:
         """
         :param profile_name: 配置名称
+        :param store: 配置 store，由应用入口创建后注入
         """
         self._profile_name = profile_name
+        self._store = store
         self._kaa: 'Kaa | None' = None
         self._initialized = False
 
@@ -44,8 +54,8 @@ class KaaSession:
         from kaa.application.services.feedback_service import FeedbackService
         from kaa.application.services.instant_service import InstantService
 
-        self._kaa = Kaa(profile_name=self._profile_name)
-        self._config_service = ConfigService(name=self._profile_name)
+        self._kaa = Kaa(self._store, profile_name=self._profile_name)
+        self._config_service = ConfigService(name=self._profile_name, store=self._store)
         self._task_service = TaskService(self._kaa)
         self._produce_solution_service = ProduceSolutionService()
         self._update_service = UpdateService()

@@ -26,6 +26,7 @@ from kaa.application.ui.controllers.telemetry_consent_controller import Telemetr
 from kaa.application.ui.controllers.notice_backend import NoticeBackend
 from kaa.application.ui.controllers.schedule_controller import ScheduleController
 from kaa.application.services.scheduler_service import SchedulerService
+from kaa.config.store import create_store
 from kaa.util.progress import ProgressAggregator
 from PySide6.QtGui import QColor, QFont, QIcon, QPalette
 from PySide6.QtWidgets import QApplication
@@ -75,8 +76,9 @@ class _SplashBridge(QObject):
     showMigrationDialog   = Signal(list)
     readyChanged          = Signal(bool)
 
-    def __init__(self) -> None:
+    def __init__(self, store) -> None:
         super().__init__()
+        self._store = store
         self._status_text       = "正在初始化…"
         self._gd_checking       = False
         self._gd_downloading    = False
@@ -147,10 +149,9 @@ class _SplashBridge(QObject):
 
     def _check_and_show_changelog(self) -> None:
         try:
-            from kaa.config import manager as config_manager
             from kaa.application.services.update_service import get_changelogs_since
 
-            shared = config_manager.read_shared()
+            shared = self._store.read_shared()
             if shared.misc.last_seen_changelog != _APP_VERSION:
                 text = get_changelogs_since(shared.misc.last_seen_changelog)
                 if text:
@@ -160,7 +161,7 @@ class _SplashBridge(QObject):
 
     def _check_and_show_migration(self) -> None:
         try:
-            from kaa.config.migration import get_deferred_messages
+            from kaa.config import get_deferred_messages
 
             messages = get_deferred_messages()
             if messages:
@@ -180,10 +181,9 @@ class _SplashBridge(QObject):
     @Slot()
     def onChangelogDismissed(self) -> None:
         try:
-            from kaa.config import manager as config_manager
-            shared = config_manager.read_shared()
+            shared = self._store.read_shared()
             shared.misc.last_seen_changelog = _APP_VERSION
-            config_manager.write_shared(shared)
+            self._store.write_shared(shared)
         except Exception:
             logger.debug("Failed to save last_seen_changelog.", exc_info=True)
 
@@ -236,6 +236,7 @@ class _SplashBridge(QObject):
 
 def _startup_task(
     bridge: _SplashBridge,
+    store,
     tab_manager: TabManager,
     hotkey_mgr: HotkeyManager,
     game_data_ctrl: GameDataUpdateController,
@@ -245,7 +246,7 @@ def _startup_task(
     # ── Step 0: 应用 pending staging ────────────────────────────────
     try:
         from kaa.game_data.updater import apply_pending
-        if apply_pending():
+        if apply_pending(store):
             bridge.onStatusChanged("正在应用游戏数据更新…")
             logger.info("Applied pending game data staging.")
     except BaseException:
@@ -261,7 +262,7 @@ def _startup_task(
         try:
             from kaa.game_data.updater import GameDataNetworkError, GameDataUpdater
             bridge.onStatusChanged("正在检查游戏资源…")
-            updater = GameDataUpdater(cancel=bridge._cancel_event)
+            updater = GameDataUpdater(store, cancel=bridge._cancel_event)
             outcome = updater.check_and_update(
                 progress_cb=None,
                 file_progress_cb=lambda name, dl, total: bridge.onFileProgress(name, dl, total),
@@ -428,12 +429,13 @@ def main() -> None:
     app.setFont(_font)
 
     # ── 2. 创建 controllers ─────────────────────────────────────
-    tab_manager = TabManager()
-    profile_store = ProfileStoreBackend(tab_manager)
+    store = create_store()
+    tab_manager = TabManager(store)
+    profile_store = ProfileStoreBackend(tab_manager, store)
     notice = NoticeBackend()
-    app_theme = AppThemeController()
-    prefs_ctrl = PreferencesController()
-    telemetry_consent_ctrl = TelemetryConsentController()
+    app_theme = AppThemeController(store)
+    prefs_ctrl = PreferencesController(store)
+    telemetry_consent_ctrl = TelemetryConsentController(store)
     hotkey_mgr = HotkeyManager(
         request_stop=lambda: _hotkey_stop(tab_manager),
         get_pause_status=lambda: _hotkey_get_pause(tab_manager),
@@ -442,8 +444,7 @@ def main() -> None:
     )
 
     # ── 2.5 应用界面配色（必须在 QML 加载前设置，使 palette/暗色正确）──
-    from kaa.config import manager as config_manager
-    _shared = config_manager.read_shared()
+    _shared = store.read_shared()
     apply_color_scheme(app, _shared.interface.color_scheme)
     apply_theme_color(app, _shared.interface.theme_color)
 
@@ -453,13 +454,13 @@ def main() -> None:
         logger.error("QML file not found: %s", qml_file)
         raise FileNotFoundError(f"QML file not found: {qml_file}")
 
-    bridge = _SplashBridge()
+    bridge = _SplashBridge(store)
     error_bridge = ErrorDialogBridge()
     set_bridge(error_bridge)
     engine = QQmlApplicationEngine()
 
     # ── 游戏数据后台更新控制器 ──────────────────────────────────
-    game_data_ctrl = GameDataUpdateController(notice=notice)
+    game_data_ctrl = GameDataUpdateController(store, notice=notice)
 
     # ── 创建平台相关桥接对象 ────────────────────────────────────
     max_hover_bridge = MaxHoverBridge() if sys.platform == 'win32' else None
@@ -484,8 +485,8 @@ def main() -> None:
     engine.rootContext().setContextProperty("TelemetryConsentController", telemetry_consent_ctrl)
 
     # ── 定时任务调度 ──────────────────────────────────────────────
-    schedule_ctrl = ScheduleController()
-    scheduler_service = SchedulerService(tab_manager)
+    schedule_ctrl = ScheduleController(store)
+    scheduler_service = SchedulerService(tab_manager, store)
     tab_manager.setSchedulerBusyCheck(scheduler_service.isProfileBusyByScheduler)
     tab_manager.setScheduleHandlers(
         on_remove=schedule_ctrl.handleProfileRemoved,
@@ -520,7 +521,7 @@ def main() -> None:
     # ── 5. 后台线程：应用 staging / 完整性校验 → 恢复 tabs ──────
     _startup_thread = threading.Thread(
         target=_startup_task,
-        args=(bridge, tab_manager, hotkey_mgr, game_data_ctrl, scheduler_service),
+        args=(bridge, store, tab_manager, hotkey_mgr, game_data_ctrl, scheduler_service),
         daemon=True,
     )
     _startup_thread.start()

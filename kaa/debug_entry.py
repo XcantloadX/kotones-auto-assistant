@@ -17,16 +17,17 @@ def setup() -> None:
 
     # 运行脚本
     from kotonebot.backend.context import init_context, manual_context
-    from kotonebot.config.config import conf
-    conf().device.default_logic_resolution = Size(720, 1280)
+    from kotonebot.runtime import runtime_config
+    runtime_config().device.default_logic_resolution = Size(720, 1280)
     logging.getLogger('kotonebot').setLevel(logging.DEBUG)
     logging.getLogger('kaa').setLevel(logging.DEBUG)
     from kaa.kaa_context import init as kaa_init
-    from kaa.config import manager
-    configs = manager.list_profiles()
+    from kaa.config.store import create_store
+    store = create_store()
+    configs = store.list()
     if not configs:
         raise RuntimeError("No Kaa configuration profiles found. Please create one before running the script.")
-    kaa_init(manager.read(configs[0]), configs[0])
+    kaa_init(store.read(configs[0]), configs[0], store)
     d = KaaDeviceFactory()()
     d.start()
     init_context(target_device=d)

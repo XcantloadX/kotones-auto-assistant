@@ -6,13 +6,11 @@
 """
 import importlib.util
 import sys
-import threading
 import time
 import types
 
 import pytest
 
-from PySide6.QtCore import QObject
 
 
 def _load_controller_module():
@@ -48,7 +46,8 @@ class FakeUpdater:
     instances = []
     default_result = None
 
-    def __init__(self, cancel=None):
+    def __init__(self, store, cancel=None):
+        self.store = store
         self.cancel = cancel
         self.check_only_calls = 0
         self.mark_checked_calls = 0
@@ -91,12 +90,10 @@ def make_fake_updater_module():
     return mod
 
 
-def make_fake_config_manager(pending_version=""):
-    """构建带 read_shared 的假 kaa.config.manager 模块。"""
-    mod = types.ModuleType("kaa.config.manager")
+def make_fake_store(pending_version=""):
+    """构建只返回共享偏好的 store 替身。"""
     shared = SimpleNamespace(misc=SimpleNamespace(game_data_pending_version=pending_version))
-    mod.read_shared = lambda: shared
-    return mod
+    return SimpleNamespace(read_shared=lambda: shared)
 
 
 def _wait_until(pred, timeout=3.0):
@@ -109,31 +106,19 @@ def _wait_until(pred, timeout=3.0):
     raise AssertionError("Timed out waiting for background thread.")
 
 
-def _patch_config_manager(monkeypatch, pending_version=""):
-    """注入假 kaa.config.manager，同时覆盖 sys.modules 与包属性，
-    避免 `from kaa.config import manager` 拿到已加载的真实模块。"""
-    import kaa.config
-    fake = make_fake_config_manager(pending_version)
-    monkeypatch.setitem(sys.modules, "kaa.config.manager", fake)
-    monkeypatch.setattr(kaa.config, "manager", fake, raising=False)
-    return fake
-
-
 @pytest.fixture
 def ctrl(monkeypatch):
-    """构造控制器，并注入假 config manager / updater 模块。"""
-    _patch_config_manager(monkeypatch)
+    """构造控制器，并注入假 updater 模块。"""
     monkeypatch.setitem(sys.modules, "kaa.game_data.updater", make_fake_updater_module())
     FakeUpdater.instances.clear()
-    return CONTROLLER.GameDataUpdateController()
+    return CONTROLLER.GameDataUpdateController(make_fake_store())
 
 
 @pytest.fixture
 def ctrl_pending(monkeypatch):
     """带 pending_version 的控制器。"""
-    _patch_config_manager(monkeypatch, "v2026.7.1")
     monkeypatch.setitem(sys.modules, "kaa.game_data.updater", make_fake_updater_module())
-    return CONTROLLER.GameDataUpdateController()
+    return CONTROLLER.GameDataUpdateController(make_fake_store("v2026.7.1"))
 
 
 def _run_check(ctrl, result):
@@ -162,9 +147,8 @@ def test_current_version_loaded(monkeypatch, tmp_path):
     paths.version_path = lambda: version_file
     monkeypatch.setitem(sys.modules, "kaa.game_data.paths", paths)
 
-    _patch_config_manager(monkeypatch)
     monkeypatch.setitem(sys.modules, "kaa.game_data.updater", make_fake_updater_module())
-    c = CONTROLLER.GameDataUpdateController()
+    c = CONTROLLER.GameDataUpdateController(make_fake_store())
     assert c.currentVersion == "game-data-123"
 
 
@@ -176,13 +160,9 @@ def test_pending_staging_sets_restart_needed(ctrl_pending):
 
 def test_pending_staging_exception_ignored(monkeypatch):
     """read_shared 抛异常 → 不崩溃，维持 idle。"""
-    import kaa.config
-    mod = types.ModuleType("kaa.config.manager")
-    mod.read_shared = lambda: (_ for _ in ()).throw(RuntimeError("boom"))
-    monkeypatch.setitem(sys.modules, "kaa.config.manager", mod)
-    monkeypatch.setattr(kaa.config, "manager", mod, raising=False)
+    store = SimpleNamespace(read_shared=lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     monkeypatch.setitem(sys.modules, "kaa.game_data.updater", make_fake_updater_module())
-    c = CONTROLLER.GameDataUpdateController()
+    c = CONTROLLER.GameDataUpdateController(store)
     assert c.restartNeeded is False
     assert c.updateStatus == c.STATUS_IDLE
 

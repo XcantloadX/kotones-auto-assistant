@@ -18,6 +18,10 @@ from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QObject, Property, Signal, Slot
 
+from kotonebot.app.profile import ProfileStore
+
+from kaa.config.schema import KaaConfig
+from kaa.config.shared import KaaSharedSettings
 from kaa.util.progress import ProgressAggregator
 
 if TYPE_CHECKING:
@@ -56,10 +60,12 @@ class GameDataUpdateController(QObject):
 
     def __init__(
         self,
+        store: ProfileStore[KaaConfig, KaaSharedSettings],
         parent: Optional[QObject] = None,
         notice: Optional['NoticeBackend'] = None,
     ):
         super().__init__(parent)
+        self._store = store
         self._notice = notice
         self._update_available = False
         self._update_status = self.STATUS_IDLE
@@ -83,8 +89,7 @@ class GameDataUpdateController(QObject):
     def _check_pending_staging(self):
         """从配置读取 pending_version，判断是否有待应用的 staging。"""
         try:
-            from kaa.config import manager as config_manager
-            shared = config_manager.read_shared()
+            shared = self._store.read_shared()
             pv = shared.misc.game_data_pending_version
             if pv:
                 self._pending_version = pv
@@ -211,20 +216,19 @@ class GameDataUpdateController(QObject):
 
     def _background_check(self):
         try:
-            from kaa.config import manager as config_manager
             from kaa.game_data.updater import (
                 GameDataNetworkError, GameDataUpdateCancelled, GameDataUpdater,
                 should_check,
             )
 
-            shared = config_manager.read_shared()
+            shared = self._store.read_shared()
             if not should_check(shared.misc):
                 return
 
             self._set_update_status(self.STATUS_CHECKING)
             self._set_progress_message("正在检查游戏资源…")
 
-            updater = GameDataUpdater(cancel=self._cancel_event)
+            updater = GameDataUpdater(self._store, cancel=self._cancel_event)
             result = updater.check_only()
 
             if result is None:
@@ -334,7 +338,7 @@ class GameDataUpdateController(QObject):
                 GameDataNetworkError, GameDataUpdateCancelled, GameDataUpdater,
             )
             self._set_update_status(self.STATUS_CHECKING)
-            updater = GameDataUpdater(cancel=self._cancel_event)
+            updater = GameDataUpdater(self._store, cancel=self._cancel_event)
             result = updater.check_only()
             if result is None:
                 error = getattr(updater, 'last_error', None)

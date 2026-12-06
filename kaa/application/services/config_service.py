@@ -3,14 +3,11 @@ from typing_extensions import deprecated
 
 from PySide6.QtCore import QObject, Signal
 
+from kotonebot.app.profile import ConfigIssue, ConfigValidationError, ProfileStore
+
 from kaa.config.schema import KaaConfig
-from kaa.config.shared import SharedConfig
-from kaa.config import manager
-from kaa.config.validation import (
-    ConfigIssue,
-    ConfigValidationError,
-    validate_profile_config,
-)
+from kaa.config.shared import KaaSharedSettings
+from kaa.config.validation import validate_profile_config
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +54,13 @@ class ConfigService:
     Manages application configuration, including loading, saving, and validation.
     """
 
-    def __init__(self, name: str = 'default'):
+    def __init__(
+        self,
+        name: str,
+        store: ProfileStore[KaaConfig, KaaSharedSettings],
+    ):
         self._name = name
+        self._store = store
         self._config: KaaConfig | None = None
         self._bus: ConfigSignalBus | None = None
         self.load()
@@ -71,7 +73,7 @@ class ConfigService:
 
     def load(self):
         """从磁盘加载 profile，若不存在则创建默认值。"""
-        self._config = manager.read(self._name, not_exist='create')
+        self._config = self._store.read(self._name, not_exist='create')
         logger.info("Configuration '%s' loaded.", self._name)
 
     def reload(self):
@@ -102,20 +104,20 @@ class ConfigService:
     def get_current_user_config(self) -> KaaConfig:
         return self.get_config()
 
-    def get_shared(self) -> SharedConfig:
+    def get_shared(self) -> KaaSharedSettings:
         """返回 _shared.json 配置（含 misc）。"""
-        return manager.read_shared()
+        return self._store.read_shared()
 
-    def save_shared(self, shared: SharedConfig) -> None:
+    def save_shared(self, shared: KaaSharedSettings) -> None:
         """将 shared config 写入磁盘。"""
-        manager.write_shared(shared)
+        self._store.write_shared(shared)
         logger.info("Shared configuration saved successfully.")
 
     def apply_field(self, dot_path: str, value) -> None:
         """即时写入：就地改 + 写盘 + emit。不校验。"""
         assert self._config is not None
         _set_dot_path(self._config, dot_path, value)
-        manager.write(self._name, self._config)
+        self._store.write(self._name, self._config)
         if self._bus:
             self._bus.configChanged.emit()
 
@@ -124,7 +126,7 @@ class ConfigService:
         assert self._config is not None
         for path, value in items:
             _set_dot_path(self._config, path, value)
-        manager.write(self._name, self._config)
+        self._store.write(self._name, self._config)
         if self._bus:
             self._bus.configChanged.emit()
 
@@ -133,7 +135,7 @@ class ConfigService:
         if self._config is None:
             raise RuntimeError("Config not loaded, cannot save.")
         self._raise_if_invalid(self._config)
-        manager.write(self._name, self._config)
+        self._store.write(self._name, self._config)
         if self._bus:
             self._bus.configChanged.emit()
         logger.info("Configuration '%s' saved successfully.", self._name)
@@ -154,4 +156,4 @@ class ConfigService:
         """若存在 error 级校验问题，聚合消息抛出 ConfigValidationError。"""
         errors = [i for i in validate_profile_config(config) if i.severity == 'error']
         if errors:
-            raise ConfigValidationError('；'.join(i.message for i in errors))
+            raise ConfigValidationError(errors)

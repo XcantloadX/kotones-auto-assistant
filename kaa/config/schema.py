@@ -1,5 +1,6 @@
 from typing import TypeVar, Literal, Sequence
-from pydantic import BaseModel, ConfigDict
+
+from kotonebot.app.profile import ConfigModel, Profile
 
 from .base_config import BackendConfig
 
@@ -13,10 +14,7 @@ from .const import (
 
 T = TypeVar('T')
 
-class ConfigBaseModel(BaseModel):
-    model_config = ConfigDict(use_attribute_docstrings=True)
-
-class PurchaseConfig(ConfigBaseModel):
+class PurchaseConfig(ConfigModel):
     enabled: bool = False
     """是否启用商店购买"""
     money_enabled: bool = False
@@ -35,17 +33,17 @@ class PurchaseConfig(ConfigBaseModel):
     """是否启用周免费礼包购买"""
 
 
-class ActivityFundsConfig(ConfigBaseModel):
+class ActivityFundsConfig(ConfigModel):
     enabled: bool = False
     """是否启用收取活动费"""
 
 
-class PresentsConfig(ConfigBaseModel):
+class PresentsConfig(ConfigModel):
     enabled: bool = False
     """是否启用收取礼物"""
 
 
-class AssignmentConfig(ConfigBaseModel):
+class AssignmentConfig(ConfigModel):
     enabled: bool = False
     """是否启用工作"""
 
@@ -60,7 +58,7 @@ class AssignmentConfig(ConfigBaseModel):
     """OnlineLive 工作时长"""
 
 
-class ContestConfig(ConfigBaseModel):
+class ContestConfig(ConfigModel):
     enabled: bool = False
     """是否启用竞赛"""
 
@@ -68,7 +66,7 @@ class ContestConfig(ConfigBaseModel):
     """竞赛队伍未编成时：auto_set=自动编成，skip=跳过任务"""
 
 
-class ProduceConfig(ConfigBaseModel):
+class ProduceConfig(ConfigModel):
     enabled: bool = False
     """是否启用培育"""
     selected_solution_id: str | None = None
@@ -88,11 +86,11 @@ class ProduceConfig(ConfigBaseModel):
     * ignore: 不改变当前状态
     """
 
-class MissionRewardConfig(ConfigBaseModel):
+class MissionRewardConfig(ConfigModel):
     enabled: bool = False
     """是否启用领取任务奖励"""
 
-class ClubRewardConfig(ConfigBaseModel):
+class ClubRewardConfig(ConfigModel):
     enabled: bool = False
     """是否启用社团"""
 
@@ -105,11 +103,11 @@ class ClubRewardConfig(ConfigBaseModel):
     enable_send: bool = True
     """启用发送笔记"""
 
-class UpgradeSupportCardConfig(ConfigBaseModel):
+class UpgradeSupportCardConfig(ConfigModel):
     enabled: bool = False
     """是否启用支援卡升级"""
 
-class CapsuleToysConfig(ConfigBaseModel):
+class CapsuleToysConfig(ConfigModel):
     enabled: bool = False
     """是否启用扭蛋机"""
 
@@ -125,7 +123,7 @@ class CapsuleToysConfig(ConfigBaseModel):
     anomaly_capsule_toys_count: int = 0
     """非凡扭蛋机次数"""
 
-class TraceConfig(ConfigBaseModel):
+class TraceConfig(ConfigModel):
     recommend_card_detection: bool = False
     """跟踪推荐卡检测"""
     commu_event_buttons: bool = False
@@ -133,7 +131,7 @@ class TraceConfig(ConfigBaseModel):
     card_select: bool = False
     """跟踪选卡识别结果"""
 
-class StartGameConfig(ConfigBaseModel):
+class StartGameConfig(ConfigModel):
     start_through_kuyo: bool = False
     """是否通过Kuyo来启动游戏"""
 
@@ -154,7 +152,7 @@ class StartGameConfig(ConfigBaseModel):
     dmm_bypass: bool = False
     """绕过 DMM 启动器直接启动游戏（实验性）"""
 
-class EndGameConfig(ConfigBaseModel):
+class EndGameConfig(ConfigModel):
     exit_kaa: bool = False
     """退出 kaa"""
     kill_game: bool = False
@@ -175,7 +173,7 @@ class EndGameConfig(ConfigBaseModel):
     （目前仅对 DMM 版有效。）
     """
 
-class IdleModeConfig(ConfigBaseModel):
+class IdleModeConfig(ConfigModel):
     enabled: bool = False
     """是否启用闲置挂机（任意键暂停、闲置自动恢复）"""
     idle_seconds: int = 30
@@ -185,10 +183,10 @@ class IdleModeConfig(ConfigBaseModel):
 
 
 
-CONFIG_VERSION_CODE = 15
+CONFIG_VERSION_CODE = 16
 
 
-class TasksConfig(ConfigBaseModel):
+class TasksConfig(ConfigModel):
     """所有任务配置，字段名与 task_id 一一对应。"""
 
     purchase: PurchaseConfig = PurchaseConfig()
@@ -238,10 +236,9 @@ class TasksConfig(ConfigBaseModel):
         return bool(task_conf.enabled)
 
 
-class KaaConfig(ConfigBaseModel):
+class KaaConfig(Profile):
     version: int = CONFIG_VERSION_CODE
     name: str = 'default'
-    description: str = ''
     backend: BackendConfig = BackendConfig()
     keep_screenshots: bool = False
 

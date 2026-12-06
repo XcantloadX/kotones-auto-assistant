@@ -216,6 +216,7 @@ def contest():
     logger.info('Contest all finished.')
 
 if __name__ == '__main__':
+    from kaa.config.store import create_store
     from kaa.main import Kaa
     from kaa.tasks import TASK_CATALOG
-    Kaa('config.json').run((TASK_CATALOG.get('contest'),))
+    Kaa(create_store()).run((TASK_CATALOG.get('contest'),))

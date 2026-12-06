@@ -11,11 +11,14 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal, Slot, QTimer
 
-from kaa.config import manager as config_manager
-from kaa.config.scheduler import ScheduleEntry, due_entries
+from kotonebot.app.profile import ProfileStore
+
+from kaa.config.scheduler import ScheduleEntry, due_entries, read_scheduler, write_scheduler
 
 if TYPE_CHECKING:
     from kaa.application.ui.controllers.tab_manager import TabManager
+    from kaa.config.schema import KaaConfig
+    from kaa.config.shared import KaaSharedSettings
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +35,13 @@ class SchedulerService(QObject):
     def __init__(
         self,
         tab_manager: TabManager,
+        store: ProfileStore[KaaConfig, KaaSharedSettings],
         clock: object | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._tab_manager = tab_manager
+        self._store = store
         self._clock = clock  # 可注入时钟（测试用），默认 datetime.now
         self._busy: set[str] = set()  # 正在执行的 profile_name 集合
         self._timer = QTimer(self)
@@ -74,8 +79,8 @@ class SchedulerService(QObject):
 
     def _validate_entries(self) -> None:
         """校验 entries 中的 profile_name 是否存在。"""
-        config = config_manager.read_scheduler()
-        valid_profiles = set(config_manager.list_profiles())
+        config = read_scheduler(self._store)
+        valid_profiles = set(self._store.list())
         self._invalid_entries = [
             e.id for e in config.entries
             if e.target not in valid_profiles
@@ -84,7 +89,7 @@ class SchedulerService(QObject):
     def _tick(self) -> None:
         """主循环 tick（主线程 QTimer 回调）。"""
         now = self._now()
-        config = config_manager.read_scheduler()
+        config = read_scheduler(self._store)
         # profile 可被运行时新建 / 删除，每次 tick 重新校验，避免静默跳过被删条目。
         self._validate_entries()
 
@@ -148,20 +153,20 @@ class SchedulerService(QObject):
 
     def _mark_attempt(self, entry: ScheduleEntry) -> None:
         """记录尝试时间，无论成败，避免失败后的重试风暴。"""
-        config = config_manager.read_scheduler()
+        config = read_scheduler(self._store)
         for e in config.entries:
             if e.id == entry.id:
                 e.last_attempt = self._now().isoformat()
                 break
-        config_manager.write_scheduler(config)
+        write_scheduler(self._store, config)
         self.configChanged.emit()
 
     def _update_last_run(self, entry: ScheduleEntry) -> None:
         """更新 entry 的 last_run 并写盘。"""
-        config = config_manager.read_scheduler()
+        config = read_scheduler(self._store)
         for e in config.entries:
             if e.id == entry.id:
                 e.last_run = self._now().isoformat()
                 break
-        config_manager.write_scheduler(config)
+        write_scheduler(self._store, config)
         self.configChanged.emit()

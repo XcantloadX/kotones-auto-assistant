@@ -277,17 +277,16 @@ PageContainer {
                 FormComboBox {
                     label: "推送类型"
                     visible: root._get("notify.push.enabled") === true
-                    value: root._get("notify.push.type") || "custom"
+                    value: root._get("notify.push.data.type") || "custom"
                     options: [
                         { label: "自定义命令", value: "custom" },
                         { label: "Discord Webhook", value: "discord" },
                     ]
                     onUserSelected: function(v) {
-                        root._set("notify.push.type", v)
                         if (v === "discord") {
-                            root._set("notify.push.command", "")
+                            root._set("notify.push.data", { type: "discord", webhook_url: "" })
                         } else {
-                            root._set("notify.push.webhook_url", "")
+                            root._set("notify.push.data", { type: "custom", command: "" })
                         }
                     }
                 }
@@ -295,17 +294,17 @@ PageContainer {
                 FormTextField {
                     label: "自定义命令"
                     placeholder: "任务完成后执行的命令"
-                    visible: root._get("notify.push.enabled") === true && root._get("notify.push.type") === "custom"
-                    value: root._get("notify.push.command") || ""
-                    onUserEdited: function(v) { root._set("notify.push.command", v) }
+                    visible: root._get("notify.push.enabled") === true && root._get("notify.push.data.type") === "custom"
+                    value: root._get("notify.push.data.command") || ""
+                    onUserEdited: function(v) { root._set("notify.push.data.command", v) }
                 }
 
                 FormTextField {
                     label: "Webhook URL"
                     placeholder: "https://discord.com/api/webhooks/..."
-                    visible: root._get("notify.push.enabled") === true && root._get("notify.push.type") === "discord"
-                    value: root._get("notify.push.webhook_url") || ""
-                    onUserEdited: function(v) { root._set("notify.push.webhook_url", v) }
+                    visible: root._get("notify.push.enabled") === true && root._get("notify.push.data.type") === "discord"
+                    value: root._get("notify.push.data.webhook_url") || ""
+                    onUserEdited: function(v) { root._set("notify.push.data.webhook_url", v) }
                 }
             }
 

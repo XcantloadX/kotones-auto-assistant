@@ -342,10 +342,10 @@ if __name__ == "__main__":
     init_context(target_device=d)
     manual_context().begin()
 
-    from kaa.kaa_context import init
-    from kaa.config import manager
+    from kaa.kaa_context import init, store as current_store
     name = '12'
-    init(manager.read(name=name), name)
+    store = current_store()
+    init(store.read(name=name), name, store)
 
     # step1(produce_solution().data.idol)
     # step2(auto_set=True)

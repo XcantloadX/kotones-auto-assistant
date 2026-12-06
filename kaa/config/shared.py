@@ -1,68 +1,42 @@
+"""kaa 的共享偏好模型。"""
+
 from typing import Literal
-from pydantic import BaseModel
+
+from kotonebot.app.profile import SharedSettings
+from kotonebot.app.profile.model import ConfigModel
+
+SHARED_VERSION = 3
+"""共享偏好的当前版本。"""
 
 
-class ProfilesConfig(BaseModel):
-    last_used: str | None = None
-    open_tabs: list[str] = []
+class MiscSettings(ConfigModel):
+    """更新与游戏数据相关的杂项偏好。"""
 
-
-class InterfaceConfig(BaseModel):
-    window_style: str = ''
-    theme_color: str | None = None
-    color_scheme: Literal['auto', 'light', 'dark'] = 'auto'
-    startup_page: Literal['overview', 'last_opened'] = 'last_opened'
-
-
-class SharedMiscConfig(BaseModel):
     check_update: Literal['never', 'startup'] = 'startup'
+    """检查更新的时机。"""
     auto_install_update: bool = True
+    """是否自动安装更新。"""
     update_channel: Literal['release', 'beta'] = 'release'
+    """更新渠道。"""
     game_data_check: Literal['manual', 'startup', 'daily', 'weekly'] = 'startup'
+    """检查游戏数据更新的时机。"""
     game_data_auto_update: bool = True
+    """是否自动下载游戏数据更新。"""
     game_data_last_checked: str | None = None
+    """最近一次检查游戏数据的时间。"""
     game_data_pending_version: str | None = None
+    """待安装的游戏数据版本。"""
     last_seen_changelog: str | None = None
+    """最近一次已读的更新日志版本。"""
 
 
-class TelemetryConfig(BaseModel):
-    sentry: bool | None = None
-    upload_screenshot: bool | None = None
-    """是否在错误上报时自动上传截图。
+class KaaSharedSettings(SharedSettings):
+    """kaa 的共享偏好。
 
-    仅当显式为 True 时才会在异常/error 日志上报中附带实时截图；
-    None（缺省）或 False 时跳过截图上传，只上报文字信息。
-    """
-    statics: bool | None = None
-    """是否允许匿名收集统计数据。
-
-    None（缺省）表示尚未征得同意（由首次弹窗询问）；True 允许匿名收集
-    统计数据，False 拒绝。该字段仅承载用户选择，具体收集逻辑尚未实现。
+    公共分节（档案列表、界面、遥测、通知、热键）由 kotonebot 提供，
+    kaa 追加更新与游戏数据相关的 ``misc`` 分节。
     """
 
-
-class PushConfig(BaseModel):
-    enabled: bool = False
-    type: Literal['custom', 'discord'] = 'custom'
-    command: str = ''
-    webhook_url: str = ''
-
-
-class NotifyConfig(BaseModel):
-    system: bool = True
-    push: PushConfig = PushConfig()
-
-
-class HotkeysConfig(BaseModel):
-    start: str | None = None
-    stop: str | None = None
-
-
-class SharedConfig(BaseModel):
-    version: int = 2
-    profiles: ProfilesConfig = ProfilesConfig()
-    interface: InterfaceConfig = InterfaceConfig()
-    misc: SharedMiscConfig = SharedMiscConfig()
-    telemetry: TelemetryConfig = TelemetryConfig()
-    notify: NotifyConfig = NotifyConfig()
-    hotkeys: HotkeysConfig = HotkeysConfig()
+    version: int = SHARED_VERSION
+    misc: MiscSettings = MiscSettings()
+    """更新与游戏数据相关的杂项偏好。"""

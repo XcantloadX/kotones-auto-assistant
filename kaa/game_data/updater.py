@@ -14,7 +14,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, IO, Callable, Optional
 
 if TYPE_CHECKING:
-    from kaa.config.shared import SharedMiscConfig
+    from kotonebot.app.profile import ProfileStore
+
+    from kaa.config.schema import KaaConfig
+    from kaa.config.shared import KaaSharedSettings, MiscSettings
 
 import requests
 import zstandard
@@ -108,16 +111,19 @@ def _md5(path: Path) -> str:
 _config_lock = threading.Lock()
 
 
-def _update_misc(fn: Callable[['SharedMiscConfig'], None]) -> None:
+def _update_misc(
+    store: 'ProfileStore[KaaConfig, KaaSharedSettings]',
+    fn: Callable[['MiscSettings'], None],
+) -> None:
     """线程安全地读取-修改-写回 shared misc 配置。
 
-    :param fn: 对 ``SharedMiscConfig`` 执行修改的回调
+    :param store: 配置 store。
+    :param fn: 对 ``MiscSettings`` 执行修改的回调
     """
-    from kaa.config import manager as config_manager
     with _config_lock:
-        shared = config_manager.read_shared()
+        shared = store.read_shared()
         fn(shared.misc)
-        config_manager.write_shared(shared)
+        store.write_shared(shared)
 
 
 def _db_has_required_tables(db: Path) -> bool:
@@ -212,7 +218,7 @@ def _try_replace(src: Path, dst: Path, label: str) -> bool:
         return False
 
 
-def apply_pending() -> bool:
+def apply_pending(store: 'ProfileStore[KaaConfig, KaaSharedSettings]') -> bool:
     """启动时检查并应用 pending staging。返回是否实际应用了。
 
     流程：存在 .complete 标记 → 替换 game.db / sprite 目录 / 版本号 /
@@ -278,7 +284,7 @@ def apply_pending() -> bool:
     invalidate_all()
 
     # 7. 先清除 pending_version（幂等标记）
-    _update_misc(lambda misc: setattr(misc, 'game_data_pending_version', None))
+    _update_misc(store, lambda misc: setattr(misc, 'game_data_pending_version', None))
 
     # 8. 再删除 staging（此时即使崩溃也无影响，pending 已清）
     shutil.rmtree(staging, ignore_errors=True)
@@ -582,7 +588,7 @@ def fetch_asset(
 
 # ── 检查时机 ──────────────────────────────────────────────────────────────────
 
-def should_check(misc: 'SharedMiscConfig') -> bool:
+def should_check(misc: 'MiscSettings') -> bool:
     """根据配置的检查频率，判断当前是否需要检查游戏资源。"""
     if not version_path().exists():
         return True
@@ -614,7 +620,12 @@ def should_check(misc: 'SharedMiscConfig') -> bool:
 # ── 更新器 ────────────────────────────────────────────────────────────────────
 
 class GameDataUpdater:
-    def __init__(self, cancel: Optional[threading.Event] = None) -> None:
+    def __init__(
+        self,
+        store: 'ProfileStore[KaaConfig, KaaSharedSettings]',
+        cancel: Optional[threading.Event] = None,
+    ) -> None:
+        self._store = store
         self._cancel = cancel
         # 最近一次检查失败的原因（成功时清空），供 UI 区分网络问题与真实缺陷。
         self.last_error: Optional[Exception] = None
@@ -643,9 +654,7 @@ class GameDataUpdater:
         Phase 1：拉取 manifest、版本比对、缺失文件计算。
         不可取消。检查失败时返回 None。
         """
-        from kaa.config import manager as config_manager
-
-        shared = config_manager.read_shared()
+        shared = self._store.read_shared()
 
         def log(msg: str):
             logger.info(msg)
@@ -710,7 +719,7 @@ class GameDataUpdater:
         )
 
     def _mark_checked(self) -> None:
-        _update_misc(lambda misc: setattr(misc, 'game_data_last_checked',
+        _update_misc(self._store, lambda misc: setattr(misc, 'game_data_last_checked',
                                           datetime.now().isoformat()))
 
     def download_to_staging(
@@ -883,7 +892,7 @@ class GameDataUpdater:
         (staging / '.complete').touch()
 
         # 6. 更新配置
-        _update_misc(lambda misc: setattr(misc, 'game_data_pending_version',
+        _update_misc(self._store, lambda misc: setattr(misc, 'game_data_pending_version',
                                           manifest.version))
 
         log("Staging 下载完成，下次启动时自动应用")

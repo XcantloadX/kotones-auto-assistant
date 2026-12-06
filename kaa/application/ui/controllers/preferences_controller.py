@@ -4,8 +4,10 @@ import logging
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from kaa.config import manager as config_manager
-from kaa.config.shared import SharedConfig
+from kotonebot.app.profile import ProfileStore
+
+from kaa.config.schema import KaaConfig
+from kaa.config.shared import KaaSharedSettings
 
 logger = logging.getLogger(__name__)
 
@@ -30,17 +32,19 @@ class PreferencesController(QObject):
     operationSucceeded = Signal(str)
     operationFailed = Signal(str)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        store: ProfileStore[KaaConfig, KaaSharedSettings],
+        parent: QObject | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._store = store
         self._base: dict = {}
         self._dirty: dict = {}
         self._reload()
 
     def _reload(self) -> None:
-        shared = config_manager.read_shared()
-        self._base = shared.model_dump(mode='json')
-        if shared.notify.push.type == 'discord':
-            pass
+        self._base = self._store.read_shared().model_dump(mode='json')
         self._dirty.clear()
 
     @Property('QVariantMap', notify=configChanged)
@@ -69,8 +73,8 @@ class PreferencesController(QObject):
             merged = copy.deepcopy(self._base)
             for path, value in self._dirty.items():
                 _set_dict_path(merged, path, value)
-            candidate = SharedConfig.model_validate(merged)
-            config_manager.write_shared(candidate)
+            candidate = KaaSharedSettings.model_validate(merged)
+            self._store.write_shared(candidate)
             self._base = candidate.model_dump(mode='json')
             self._dirty.clear()
             self.configChanged.emit()
