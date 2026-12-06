@@ -34,12 +34,12 @@ Kotones Auto Assistant (ksaa, 琴音小助手) — 《学园偶像大师》(学�
    - `uv.lock` 中 `ksaa` 包条目 → `version = "X.Y.Z"`（不带 `v`）
 2. **commit**：在 `release/vYYYY.M` 分支提交，信息格式 `chore: vX.Y.Z 更新`
 3. **tag**：tag 名即版本号，指向 bump commit
-   - `git tag kaa-vX.Y.Z`
+   - `git tag vX.Y.Z`
 4. **本地构建启动器（仅需要随 Release 分发启动器时）**：`just build-bootstrap`
    - zipapp 打 `bootstrap.pyz` + MSBuild 编译 `kaa-wrapper` 出 `kaa.exe`（需 VS2022 + C++ 构建工具）
    - 产物在 `dist/`：`bootstrap.pyz`、`kaa.exe`
    - 构建时间长（数分钟），走 tterminal 后台跑，不要直接读全量输出（wheel 日志刷屏），轮询状态即可
-5. **push**：`git push origin release/vYYYY.M kaa-vX.Y.Z`
+5. **push**：`git push origin release/vYYYY.M vX.Y.Z`
    - 推送 tag 触发 `.github/workflows/publish.yml`：生成 `kaa/metadata.py` 与资源代码 → 构建 wheel + sdist → 发布 PyPI（Trusted Publishing OIDC）→ 创建草稿 Release（附 wheel/sdist 与 `tools/release_notes.py` 生成的说明）
    - tag 与项目版本不一致时工作流直接失败；PyPI 项目需预先配置本仓库的 trusted publisher
    - 手动触发 `workflow_dispatch` 可只构建、只发 PyPI 或只建 Release

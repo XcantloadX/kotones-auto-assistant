@@ -12,14 +12,14 @@
     - <short> <subject>        （上一个发布 tag 到 HEAD）
 
 版本号唯一来源是 ``pyproject.toml`` 的 ``[project].version``（带 ``v`` 前缀，
-如 ``v2026.10.2``），Release tag 固定为 ``kaa-v<版本>``。发版流程：先在
+如 ``v2026.10.2``），Release tag 固定为 ``v<版本>``。发版流程：先在
 ``docs/CHANGELOG.md`` 写好 ``## v<版本>`` 段落并 bump pyproject 版本、打 tag
 推送，再触发 Publish 工作流。
 
 用法：
     python tools/release_notes.py version                             # 版本号，如 2026.10.2
-    python tools/release_notes.py tag                                 # 期望的 tag，如 kaa-v2026.10.2
-    python tools/release_notes.py check-tag --actual kaa-v2026.10.2   # 校验推送的 tag
+    python tools/release_notes.py tag                                 # 期望的 tag，如 v2026.10.2
+    python tools/release_notes.py check-tag --actual v2026.10.2       # 校验推送的 tag
     python tools/release_notes.py body --output body.md               # 完整说明
 """
 
@@ -32,7 +32,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = REPO_ROOT / 'pyproject.toml'
 DEFAULT_CHANGELOG = REPO_ROOT / 'docs' / 'CHANGELOG.md'
-TAG_PREFIX = 'kaa-v'
+TAG_PREFIX = 'v'
+LEGACY_TAG_PREFIX = 'kaa-v'
 CHANGELOG_HEADING = '##'
 
 # 完整历史的条数上限：仅在没有上一个 tag 时生效，避免首次发布时贴进整部历史
@@ -112,7 +113,7 @@ def expected_tag(version: str) -> str:
     """返回版本对应的 Release tag。
 
     :param version: 版本号，如 ``2026.10.2``。
-    :return: tag，如 ``kaa-v2026.10.2``。
+    :return: tag，如 ``v2026.10.2``。
     """
     return f'{TAG_PREFIX}{version}'
 
@@ -131,7 +132,9 @@ def check_tag(actual: str, version: str) -> None:
 
 def version_key(value: str) -> str:
     """把 tag/版本号转换成可比较的定长字符串，非法形式排在最前（视为更旧）。"""
-    match = _VERSION_RE.match(value.removeprefix(TAG_PREFIX).lstrip('vV'))
+    match = _VERSION_RE.match(
+        value.removeprefix(LEGACY_TAG_PREFIX).removeprefix(TAG_PREFIX).lstrip('vV')
+    )
     if match is None:
         return '0' * 32
     major, minor, patch, build, beta, rc = match.groups()
@@ -150,10 +153,14 @@ def version_key(value: str) -> str:
 def list_tags() -> list[str]:
     """列出本项目的 tag，按版本号倒序。
 
-    仓库里还存在不带 ``kaa-v`` 前缀的历史 tag，它们属于其它项目，必须排除。
+    仓库里 ``bs-v*`` 属于其它项目，必须排除；历史 ``kaa-v*`` 是同项目的旧命名，
+    继续参与「上一个发布 tag」的比较。
     """
-    output = run_git('tag', '--list', '--sort=-v:refname', f'{TAG_PREFIX}*')
-    return [line.strip() for line in output.splitlines() if line.strip()]
+    tags = set()
+    for pattern in (f'{TAG_PREFIX}*', f'{LEGACY_TAG_PREFIX}*'):
+        output = run_git('tag', '--list', '--sort=-v:refname', pattern)
+        tags.update(line.strip() for line in output.splitlines() if line.strip())
+    return sorted(tags, key=version_key, reverse=True)
 
 
 def find_previous_tag(version: str) -> str | None:
@@ -168,9 +175,10 @@ def find_previous_tag(version: str) -> str | None:
 def extract_changelog_section(changelog_path: Path, tag: str) -> str | None:
     """取 CHANGELOG 里对应 tag 的段落；没有该段落或内容为空时返回 None。
 
-    Release tag 带 ``kaa-v`` 前缀，CHANGELOG 标题只有 ``v`` 前缀，需先去掉前缀。
+    tag 为 ``v<版本>``（历史 ``kaa-v<版本>`` 亦可识别），CHANGELOG 标题为 ``## v<版本>``。
     """
-    heading = f'v{tag.removeprefix(TAG_PREFIX)}'
+    version = tag.removeprefix(LEGACY_TAG_PREFIX).removeprefix(TAG_PREFIX)
+    heading = f'v{version}'
     content = changelog_path.read_text(encoding='utf-8')
     pattern = re.compile(
         rf'^{re.escape(CHANGELOG_HEADING)}\s+{re.escape(heading)}\s*$\n'
