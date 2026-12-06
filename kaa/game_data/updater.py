@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import TYPE_CHECKING, IO, Callable, Optional
 
 if TYPE_CHECKING:
     from kaa.config.shared import SharedMiscConfig
@@ -22,7 +22,8 @@ import zstandard
 from kaa.db._util import clear_db_caches
 from kaa.db.sqlite import invalidate_connections
 from kaa.image_db.registry import all_cache_keys, all_resource_categories
-from .manifest import Manifest, parse as parse_manifest
+from .manifest import Manifest, VolumeEntry, parse as parse_manifest
+from .sources import CnbSource, MirrorSource, ReleaseSource
 from .paths import (
     game_db_path, sprites_path, version_path,
     staging_dir, staging_complete_marker, staging_game_db_path,
@@ -90,6 +91,7 @@ class CheckResult:
     auto_update_enabled: bool
     needs_db: bool
     category_missing: dict[str, set[str]]
+    source: ReleaseSource
 
 # ── 工具函数 ──────────────────────────────────────────────────────────────────
 
@@ -414,6 +416,170 @@ def _download(
 
     raise GameDataNetworkError(f"下载失败，已重试 {max_retries} 次")
 
+
+def _download_to_file(
+    url: str,
+    fh: IO[bytes],
+    *,
+    max_retries: int = 5,
+    expected_size: Optional[int] = None,
+    log_cb: Optional[Callable[[str], None]] = None,
+    progress_cb: Optional[Callable[[int], None]] = None,
+    cancel: Optional[threading.Event] = None,
+) -> None:
+    """流式下载到已打开的文件对象，支持续传与指数退避重试。"""
+    start = fh.tell()
+    size_logged = False
+
+    for attempt in range(1, max_retries + 1):
+        _check_cancel(cancel)
+        downloaded = fh.tell() - start
+        resp = None
+        try:
+            headers = {'Range': f'bytes={downloaded}-'} if downloaded > 0 else {}
+            resp = _session.get(
+                url, stream=True, headers=headers,
+                timeout=(15, 60),
+            )
+
+            if resp.status_code == 206:
+                total = downloaded + int(resp.headers.get('content-length', 0))
+            elif resp.status_code == 200:
+                if downloaded > 0:
+                    logger.warning("服务器不支持断点续传，重新下载")
+                    fh.seek(start)
+                    fh.truncate()
+                    downloaded = 0
+                    size_logged = False
+                resp.raise_for_status()
+                total = int(resp.headers.get('content-length', 0))
+            else:
+                resp.raise_for_status()
+                total = 0
+
+            if not size_logged:
+                if total and log_cb:
+                    log_cb(f"文件大小: {total / 1024 / 1024:.1f} MB")
+                size_logged = True
+
+            for chunk in resp.iter_content(chunk_size=65536):
+                _check_cancel(cancel)
+                fh.write(chunk)
+                downloaded += len(chunk)
+                if progress_cb:
+                    progress_cb(downloaded)
+
+            if expected_size is not None and downloaded != expected_size:
+                raise GameDataNetworkError(
+                    f"下载大小不符: expected={expected_size} actual={downloaded}"
+                )
+            resp.close()
+            return
+        except GameDataUpdateCancelled:
+            if resp is not None:
+                resp.close()
+            raise
+        except requests.exceptions.RequestException as e:
+            if resp is not None:
+                resp.close()
+            if cancel is not None and cancel.is_set():
+                raise GameDataUpdateCancelled() from e
+            if not _is_retryable(e):
+                raise
+            if attempt == max_retries:
+                raise GameDataNetworkError(
+                    f"下载失败（{_describe_network_error(e)}），"
+                    f"已重试 {max_retries} 次"
+                ) from e
+            wait = 2 ** attempt
+            logger.warning(
+                "下载中断（第 %d/%d 次，已下载 %.1f MB，%s），%ds 后重试",
+                attempt, max_retries, downloaded / 1024 / 1024,
+                _describe_network_error(e), wait,
+            )
+            time.sleep(wait)
+
+    raise GameDataNetworkError(f"下载失败，已重试 {max_retries} 次")
+
+
+def verify_part_md5(path: Path, offset: int, size: int, expected_md5: str) -> None:
+    h = hashlib.md5()
+    with open(path, 'rb') as f:
+        f.seek(offset)
+        remaining = size
+        while remaining > 0:
+            chunk = f.read(min(65536, remaining))
+            if not chunk:
+                break
+            h.update(chunk)
+            remaining -= len(chunk)
+    actual = h.hexdigest()
+    if actual != expected_md5:
+        raise GameDataNetworkError(f"分卷校验失败: {actual} != {expected_md5}")
+
+
+def fetch_asset(
+    source: ReleaseSource,
+    key: str,
+    dest: Path,
+    volumes: VolumeEntry | None,
+    *,
+    log_cb: Optional[Callable[[str], None]] = None,
+    progress_cb: Optional[Callable[[int, int], None]] = None,
+    cancel: Optional[threading.Event] = None,
+) -> None:
+    """按传输语义把逻辑资产 key 落盘到 dest。
+
+    volumes 为 None 时走单文件；源不支持分卷时用整包 md5 验收；
+    支持分卷时逐卷下载拼接，逐卷校验后再校验整包 md5。
+    """
+    tmp = dest.with_name(dest.name + ".tmp")
+    total = volumes.size if volumes else 0
+    try:
+        with open(tmp, "wb") as fh:
+            if volumes is None:
+                _download_to_file(
+                    source.url(key),
+                    fh,
+                    log_cb=log_cb,
+                    progress_cb=lambda n: progress_cb(n, 0) if progress_cb else None,
+                    cancel=cancel,
+                )
+            elif source.supports_volumes:
+                for part in volumes.parts:
+                    _check_cancel(cancel)
+                    start = fh.tell()
+                    _download_to_file(
+                        source.url(part.name),
+                        fh,
+                        expected_size=part.size,
+                        progress_cb=lambda n, s=start: (
+                            progress_cb(s + n, total) if progress_cb else None
+                        ),
+                        cancel=cancel,
+                    )
+                    fh.flush()
+                    verify_part_md5(tmp, start, part.size, part.md5)
+            else:
+                _download_to_file(
+                    source.url(key),
+                    fh,
+                    expected_size=volumes.size,
+                    log_cb=log_cb,
+                    progress_cb=lambda n: progress_cb(n, total) if progress_cb else None,
+                    cancel=cancel,
+                )
+        if volumes is not None:
+            actual = _md5(tmp)
+            if actual != volumes.md5:
+                raise GameDataNetworkError(
+                    f"{key} 整包校验失败: {actual} != {volumes.md5}"
+                )
+        os.replace(tmp, dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
 # ── 检查时机 ──────────────────────────────────────────────────────────────────
 
 def should_check(misc: 'SharedMiscConfig') -> bool:
@@ -453,6 +619,25 @@ class GameDataUpdater:
         # 最近一次检查失败的原因（成功时清空），供 UI 区分网络问题与真实缺陷。
         self.last_error: Optional[Exception] = None
 
+    def resolve_manifest(self) -> tuple[Manifest, ReleaseSource]:
+        cnb = CnbSource()
+        try:
+            probe = cnb.probe()
+            manifest_bytes = _download(cnb.url("manifest.json"))
+            manifest = parse_manifest(manifest_bytes)
+            expected = probe.tag.removeprefix("data-")
+            if manifest.version != expected:
+                raise ValueError(
+                    f"CNB 镜像版本不一致: manifest={manifest.version} tag={expected}"
+                )
+            logger.info("使用 CNB 镜像源: %s", probe.tag)
+            return manifest, cnb
+        except Exception as exc:
+            logger.info("CNB 镜像不可用，回落 GitHub 镜像链路: %s", exc)
+        mirror = MirrorSource()
+        manifest_bytes = _download(mirror.url("manifest.json"))
+        return parse_manifest(manifest_bytes), mirror
+
     def check_only(self) -> Optional[CheckResult]:
         """
         Phase 1：拉取 manifest、版本比对、缺失文件计算。
@@ -468,13 +653,11 @@ class GameDataUpdater:
         log("正在获取游戏数据版本信息...")
         self.last_error = None
         try:
-            manifest_bytes = _download(_make_url('manifest.json'))
+            manifest, source = self.resolve_manifest()
         except Exception as e:
             self.last_error = e
             logger.warning("无法获取 manifest.json，跳过更新: %s", e)
             return None
-
-        manifest = parse_manifest(manifest_bytes)
 
         ver_file = version_path()
         local_version = ver_file.read_text().strip() if ver_file.exists() else ""
@@ -494,6 +677,7 @@ class GameDataUpdater:
                 auto_update_enabled=shared.misc.game_data_auto_update,
                 needs_db=False,
                 category_missing={},
+                source=source,
             )
 
         if local_version != manifest.version:
@@ -522,6 +706,7 @@ class GameDataUpdater:
             auto_update_enabled=shared.misc.game_data_auto_update,
             needs_db=needs_db,
             category_missing=category_missing,
+            source=source,
         )
 
     def _mark_checked(self) -> None:
@@ -547,6 +732,55 @@ class GameDataUpdater:
         :param build_started_cb: 进入图像索引构建阶段时调用
         :param build_progress_cb: 图像索引构建进度回调 (builder_index, total, name, file_cur, file_total)
         """
+        try:
+            self._perform_staging_download(
+                result,
+                result.source,
+                result.manifest,
+                file_progress_cb,
+                build_started_cb,
+                build_progress_cb,
+            )
+        except GameDataNetworkError:
+            if not isinstance(result.source, CnbSource):
+                raise
+            logger.info("CNB 下载失败，整体回落 GitHub 镜像链路")
+            self._cleanup_staging()
+            mirror = MirrorSource()
+            manifest_bytes = _download(mirror.url("manifest.json"))
+            fallback_manifest = parse_manifest(manifest_bytes)
+            fallback = CheckResult(
+                manifest=fallback_manifest,
+                needs_update=result.needs_update,
+                auto_update_enabled=result.auto_update_enabled,
+                needs_db=result.needs_db,
+                category_missing=result.category_missing,
+                source=mirror,
+            )
+            if file_progress_cb:
+                if result.needs_db:
+                    file_progress_cb('game.db.zst', 0, 0)
+                for category, missing in result.category_missing.items():
+                    if missing:
+                        file_progress_cb(f'{category}.zip', 0, 0)
+            self._perform_staging_download(
+                fallback,
+                mirror,
+                fallback_manifest,
+                file_progress_cb,
+                build_started_cb,
+                build_progress_cb,
+            )
+
+    def _perform_staging_download(
+        self,
+        result: CheckResult,
+        source: ReleaseSource,
+        manifest: Manifest,
+        file_progress_cb: Optional[Callable[[str, int, int], None]] = None,
+        build_started_cb: Optional[Callable[[], None]] = None,
+        build_progress_cb: Optional[Callable[[int, int, str, int, int], None]] = None,
+    ) -> None:
         from kaa.image_db.prebuild import build_image_dbs_from_staging
 
         def log(msg: str):
@@ -579,8 +813,12 @@ class GameDataUpdater:
         if needs_db:
             _check_cancel(self._cancel)
             log("正在下载 game.db.zst ...")
-            zst_bytes = _download(
-                _make_url('game.db.zst'),
+            zst_path = staging_dir() / "game.db.zst"
+            fetch_asset(
+                source,
+                "game.db.zst",
+                zst_path,
+                manifest.volumes_for("game.db.zst"),
                 log_cb=log,
                 progress_cb=make_progress('game.db.zst'),
                 cancel=self._cancel,
@@ -590,12 +828,13 @@ class GameDataUpdater:
             tmp = staging_game_db_path().with_suffix('.db.tmp')
             try:
                 dctx = zstandard.ZstdDecompressor()
-                with open(tmp, 'wb') as f_out:
-                    dctx.copy_stream(io.BytesIO(zst_bytes), f_out)
+                with open(zst_path, 'rb') as f_in, open(tmp, 'wb') as f_out:
+                    dctx.copy_stream(f_in, f_out)
                 os.replace(tmp, staging_game_db_path())
             except BaseException:
                 tmp.unlink(missing_ok=True)
                 raise
+            zst_path.unlink(missing_ok=True)
             log("game.db staging 完成")
 
         # 2. sprite categories — 完整提取
@@ -605,20 +844,25 @@ class GameDataUpdater:
                 continue
             _check_cancel(self._cancel)
             log(f"{category}: 正在下载 {category}.zip ...")
-            zip_bytes = _download(
-                _make_url(f'{category}.zip'),
+            zip_path = staging_dir() / f"{category}.zip"
+            fetch_asset(
+                source,
+                f"{category}.zip",
+                zip_path,
+                manifest.volumes_for(f"{category}.zip"),
                 log_cb=log,
                 progress_cb=make_progress(f'{category}.zip'),
                 cancel=self._cancel,
             )
             cat_staging = staging_sprites_path(category)
             cat_staging.mkdir(parents=True, exist_ok=True)
-            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
+            with zipfile.ZipFile(zip_path) as z:
                 for member in z.namelist():
                     _check_cancel(self._cancel)
                     fname = os.path.basename(member)
                     if fname and fname.endswith('.png'):
                         (cat_staging / fname).write_bytes(z.read(member))
+            zip_path.unlink(missing_ok=True)
             log(f"{category}: staging 解压完成")
 
         # 3. 写版本号
