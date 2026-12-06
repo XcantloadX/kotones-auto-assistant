@@ -40,7 +40,7 @@ Kotones Auto Assistant (ksaa, 琴音小助手) — 《学园偶像大师》(学�
    - 产物在 `dist/`：`bootstrap.pyz`、`kaa.exe`
    - 构建时间长（数分钟），走 tterminal 后台跑，不要直接读全量输出（wheel 日志刷屏），轮询状态即可
 5. **push**：`git push origin release/vYYYY.M vX.Y.Z`
-   - 推送 tag 触发 `.github/workflows/publish.yml`：生成 `kaa/metadata.py` 与资源代码 → 构建 wheel + sdist → 发布 PyPI（Trusted Publishing OIDC）→ 创建草稿 Release（附 wheel/sdist 与 `tools/release_notes.py` 生成的说明）
+   - 推送 tag 触发 `.github/workflows/publish.yml`：生成 `kaa/metadata.py` 与资源代码 → 构建 wheel + sdist → 发布 PyPI（Trusted Publishing OIDC）→ 正式发布 Release（附 wheel/sdist 与 `tools/release_notes.py` 生成的说明）
    - tag 与项目版本不一致时工作流直接失败；PyPI 项目需预先配置本仓库的 trusted publisher
-   - 手动触发 `workflow_dispatch` 可只构建、只发 PyPI 或只建 Release
+   - 手动触发 `workflow_dispatch` 可只构建、只发 PyPI 或只建 Release；勾选 `draft_release` 可改为草稿，仅用于测试
    - 本地完整构建仍可用 `just build`（= `just package` + `just build-bootstrap`）；前置为 `just` 已安装、Python 3.10 环境并 `uv sync`
