@@ -430,10 +430,6 @@ class FakeProduceController(QObject):
     def produceActionsJson(self) -> str:
         return "[]"
 
-    @Slot(result=str)
-    def cardDecksJson(self) -> str:
-        return "[]"
-
     @Slot()
     def markDirty(self) -> None:
         if not self._dirty:

@@ -134,7 +134,7 @@ def resume_produce():
     scenario, current_week, idol_card = resume_produce_pre()
 
     session = ProduceSession(idol_card=idol_card, scenario=scenario, is_resumed=True,
-        deck=resolve_deck(idol_card, produce_solution().data.card_deck_id))
+        deck=resolve_deck(idol_card))
     init_produce_session(session)
     try:
         if isinstance(scenario, HajimeScenario):
@@ -300,7 +300,7 @@ def do_produce(
         if R.Common.ButtonConfirmNoIcon.try_click():
             pass
     session = ProduceSession(idol_card=idol_skin_id, scenario=scenario, is_resumed=False,
-        deck=resolve_deck(idol_skin_id, produce_solution().data.card_deck_id))
+        deck=resolve_deck(idol_skin_id))
     init_produce_session(session)
     try:
         if isinstance(scenario, HajimeScenario):

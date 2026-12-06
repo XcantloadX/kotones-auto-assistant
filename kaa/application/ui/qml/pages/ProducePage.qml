@@ -39,7 +39,6 @@ PageContainer {
 
     property var idolCards: []
     property var produceActions: []
-    property var cardDecks: []
     property var validationIssues: []
 
     // 拖拽排序状态（行动优先级列表）
@@ -181,7 +180,6 @@ PageContainer {
         if (!produceCtrl) return
         idolCards      = JSON.parse(produceCtrl.idolCardsJson())
         produceActions = JSON.parse(produceCtrl.produceActionsJson())
-        cardDecks      = JSON.parse(produceCtrl.cardDecksJson())
     }
 
     function markClean() { dirty = false; if (produceCtrl) produceCtrl.markClean() }
@@ -942,19 +940,6 @@ PageContainer {
                                 { label: "游戏 AI", value: "bandai" },
                                 { label: "脚本简单 AI（实验性）", value: "expert" }
                             ]
-                        }
-                        FormComboBox {
-                            field: "card_deck_id"
-                            label: "技能卡组"
-                            read: function(v) { return v || "" }
-                            options: {
-                                var items = [{ label: "自动", value: "" }]
-                                for (var i = 0; i < root.cardDecks.length; ++i) {
-                                    var d = root.cardDecks[i]
-                                    items.push({ label: d.name, value: d.value })
-                                }
-                                return items
-                            }
                         }
                     }
 

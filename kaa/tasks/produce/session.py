@@ -45,25 +45,15 @@ class ProduceSession:
         return self._card.show_exam_effect_type if self._card else None
 
 
-def resolve_deck(skin_id: str, card_deck_id: str | None) -> CardDeck | None:
-    """根据偶像卡 skin_id 和可选的卡组 ID 解析出 CardDeck。"""
-    from kaa.config.deck import CardDeckManager
+def resolve_deck(skin_id: str) -> CardDeck | None:
+    """根据偶像卡 skin_id 解析出该流派的系统默认卡组。"""
     from kaa.config.deck_defaults import get_default_deck
 
     card = IdolCard.from_skin_id(skin_id)
     archetype = card.exam_effect_type if card else None
     if archetype is None:
         return None
-
-    if card_deck_id:
-        try:
-            return CardDeckManager().read(card_deck_id)
-        except Exception:
-            logger.exception('Failed to read card deck %s, falling back to default deck.', card_deck_id)
-            return get_default_deck(archetype)
-    else:
-        logger.warning('No card deck ID provided, using default deck for archetype %s.', archetype)
-        return get_default_deck(archetype)
+    return get_default_deck(archetype)
 
 def identify_idol_card(card_img):
     """从偶像卡截图识别 skin_id。"""
