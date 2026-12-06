@@ -22,11 +22,12 @@ def get_changelogs_since(since_version: str | None) -> str | None:
     """
     返回所有比 since_version 更新的版本的 changelog，拼接在一起。
     since_version 为 None 时只返回最新一条（首次启动）。
-    版本按 CHANGELOG 中出现顺序排列（新版在前）。
+    版本按 CHANGELOG 中出现顺序排列（新版在前）。版本段落使用二级标题
+    （``## v<版本>``）。
     """
     import re
     from kaa.metadata import CHANGELOG  # noqa: PLC0415
-    pattern = re.compile(r"^### ", re.MULTILINE)
+    pattern = re.compile(r"^## ", re.MULTILINE)
     sections = [s for s in pattern.split(CHANGELOG) if s.strip()]
 
     def _is_version_section(section: str) -> bool:
@@ -40,7 +41,7 @@ def get_changelogs_since(since_version: str | None) -> str | None:
     def _section_text(section: str) -> str:
         first_line = section.split("\n", 1)[0].strip()
         body = section.split("\n", 1)[1].strip() if "\n" in section else ""
-        return f"### {first_line}\n{body}" if body else f"### {first_line}"
+        return f"## {first_line}\n{body}" if body else f"## {first_line}"
 
     version_sections = [s for s in sections if _is_version_section(s)]
 

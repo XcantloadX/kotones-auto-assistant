@@ -13,7 +13,7 @@
 
 版本号唯一来源是 ``pyproject.toml`` 的 ``[project].version``（带 ``v`` 前缀，
 如 ``v2026.10.2``），Release tag 固定为 ``kaa-v<版本>``。发版流程：先在
-``docs/CHANGELOG.md`` 写好 ``### v<版本>`` 段落并 bump pyproject 版本、打 tag
+``docs/CHANGELOG.md`` 写好 ``## v<版本>`` 段落并 bump pyproject 版本、打 tag
 推送，再触发 Publish 工作流。
 
 用法：
@@ -33,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = REPO_ROOT / 'pyproject.toml'
 DEFAULT_CHANGELOG = REPO_ROOT / 'docs' / 'CHANGELOG.md'
 TAG_PREFIX = 'kaa-v'
-CHANGELOG_HEADING = '###'
+CHANGELOG_HEADING = '##'
 
 # 完整历史的条数上限：仅在没有上一个 tag 时生效，避免首次发布时贴进整部历史
 HISTORY_LIMIT = 50
