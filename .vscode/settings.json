@@ -12,7 +12,6 @@
     "python.testing.unittestEnabled": true,
     "basedpyright.analysis.typeCheckingMode": "basic",
     "python.analysis.exclude": [
-        "submodules",
         "**/__pycache__",
         ".git",
         ".venv",
