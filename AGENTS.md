@@ -1,27 +1,29 @@
 # AGENTS.md
-
 Kotones Auto Assistant (ksaa, 琴音小助手) — 《学园偶像大师》(学マス) 自动化脚本。
 
-@docs\agent\bugsink-usage.md 修复 Bugsink 上的 issue 时阅读
-@docs\agent\config.md 改动部分设计配置文件系统时需要阅读
-
 ## 全局约定
-1. 用户或别的 Agent 可能同时修改或 review 你正在修改的文件。如果碰到了绝对不可以当做误更改还原。
+- 本项目所有重构默认**破坏性重构**，无需考虑兼容性。所有改动均以最佳设计考虑，完全不需要考虑任何包袱。
+- **禁止导出 `_` 开头的符号**：模块对外暴露的变量、常量、类、函数等符号一律不得以 `_` 命名；私有能力仍可共享，但必须用非 `_` 名字导出，破坏性改名、不留旧名别名。模块名/文件名、`__dunder__` 名字、以及模块内部自用且未被其他模块引用的 `_` 符号不受此限；跨包导入本身不禁止。
+- **提交信息 Angular 规范**：`<type>(<scope>): <subject>` 一行简短；正文写行为差异与迁移写法。**不维护 CHANGELOG**
+- 除非真的是 Any/object，否则类型标记不要用这两个。
 
-## 目录结构速查
+## 全局文档规范
+1. 除非用户要求，否则禁止新增、修改、删除任何文档。
+2. ./docs/temp 是个例外，你可以随意在里面修改文档。
+3. 编写任何文档时，文档标题内不得添加任何形式的序号。仅标题，其他地方（例如列表）除外。
+4. 如果某个文档或者代码注释里引用的文件不存在，那就不存在。不要到处去找。除非用户让你找。
 
-- `kaa/config/` — 配置模型 (shared, schema, manager, base_config, produce, migration, migrations)
-- `kaa/tasks/` — 自动化任务（daily, produce, actions）
-- `kaa/application/ui/qml/` — QML 页面和组件
-- `kaa/application/ui/controllers/` — Qt 控制器 (tab_manager, run_controller, settings_controller, produce_controller)
-- `kaa/application/ui/facade.py` — UI 与服务的桥梁
-- `kaa/application/services/` — 服务层 (config, task, update, feedback)
-- `kaa/game_data/` — 游戏数据管理 (updater, manifest, paths)
-- `kaa/main/` — 入口 (cli, kaa, qml_app)
+## 注释与 docstring 规则
+除非用户要求，否则禁止私自新增、修改、删除任何注释。
+如果因为代码改动导致注释需要更新，先问用户，用户确认要改再改。
 
-## 测试
-一般情况，游戏脚本逻辑以及游戏画面识别相关代码无需编写单测。
-除开以上两种场景以外的（例如 UI、配置、调度等）需要编写单测。
+
+## 单测约定
+
+1. 编写单测前必须把用例设计呈现给用户确认，格式固定：按 A/B/C… 字母分节归类，用例用数字编号（跨节累增，不重置）。每条用例单独成条、不得把多条断言合在一条里，严格三段：`**编号. 名称？** — 期望：… — 用意：…`（名称写成可判定的问句式标题；期望写可验证的结果或异常；用意写该用例守护的约定）。呈现后必须等用户确认，用户确认后才能编写单测。
+2. 任何对于已有单测的增删改，都必须先向用户请示且展示新的单测设计，严禁私自修改。
+3. 如果用户请求的代码修改修改了行为，需要一并修改单测。对于修改已有用例，默认批准修改。对于新增用例，依旧遵循 2，必须请示用户是否修改。
+
 
 ## 发版流程
 
