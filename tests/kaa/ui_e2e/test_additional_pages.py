@@ -135,22 +135,3 @@ def test_config_manager_dialog_initial_state_and_create_contract(qml_engine: QQm
     assert ("createProfile", "A") in tab.calls
 
 
-def test_tab_strip_overview_and_config_model(qml_engine: QQmlApplicationEngine) -> None:
-    dialog = FakeDialog()
-    tab = FakeTabManager()
-    strip = load_qml(
-        qml_engine,
-        "components/TabStrip.qml",
-        {"configManagerDialog": dialog},
-        {"TabManager": tab},
-    )
-    assert strip.property("currentIndex") == 0
-    configs = [{"configName": "A", "index": 0, "isActive": False}]
-    strip.setProperty("tabs", configs)
-    tabs = strip.property("tabs")
-    tabs = tabs.toVariant() if hasattr(tabs, "toVariant") else tabs
-    assert tabs[0]["configName"] == "A"
-    tab.openTab("A")
-    assert ("openTab", "A") in tab.calls
-
-

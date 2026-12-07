@@ -2,9 +2,11 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml.Models
+import KotonebotUi 1.0
+import KotonebotUi.Components 1.0
 import "../components"
-import "../components/controls"
-import "../components/form"
+
+
 
 // 培育方案管理：左侧方案列表（使用 ProduceSolutionsModel）+ 右侧编辑表单
 PageContainer {

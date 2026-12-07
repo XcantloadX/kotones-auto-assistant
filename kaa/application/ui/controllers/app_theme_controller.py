@@ -3,7 +3,7 @@ from PySide6.QtCore import QObject, Property, Signal, Slot
 
 from kotonebot.app.profile import ProfileStore
 
-from kaa.application.ui.platform_win32 import resolve_window_style
+from kotonebot.app.ui.platform.window import resolve_window_style
 from kaa.config.schema import KaaConfig
 from kaa.config.shared import KaaSharedSettings
 

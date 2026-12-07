@@ -1,7 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../../components/form"
+import KotonebotUi 1.0
+import KotonebotUi.Components 1.0
+
 
 // 杂项设置：闲置挂机 / 调试
 Item {

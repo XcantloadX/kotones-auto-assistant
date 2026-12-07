@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import "../components"
-import "../components/controls"
+import KotonebotUi 1.0
+import KotonebotUi.Components 1.0
+
 
 // 更新页：版本检查 + 更新日志
 PageContainer {

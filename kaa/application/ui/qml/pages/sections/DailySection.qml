@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../../components/controls"
-import "../../components/form"
+import KotonebotUi.Components 1.0
+import KotonebotUi 1.0
+
 
 // 日常设置：商店 / 工作 / 竞赛 / 社团 / 扭蛋机 / 奖励
 Item {

@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../components"
-import ".." as App
+import KotonebotUi 1.0
+import KotonebotUi.Components 1.0
+import KotonebotUi 1.0 as App
 
 // 总览页：品牌 + 启动按钮 + 配置卡片网格。
 PageContainer {

@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import KotonebotUi 1.0
+import KotonebotUi.Components 1.0
 
 Dialog {
     id: root

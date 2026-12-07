@@ -1,9 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../../components"
-import "../../components/controls"
-import "../../components/form"
+import KotonebotUi 1.0
+import KotonebotUi.Components 1.0
+
 
 // 基本设置：模拟器 + 启动/结束游戏
 Item {

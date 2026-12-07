@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../../components/controls"
-import "../../components/form"
+import KotonebotUi.Components 1.0
+import KotonebotUi 1.0
+
 
 // 培育设置：方案下拉使用共享 solutionsModel 判定空状态，
 // options 列表通过 JSON 桥接（FormComboBox 尚未支持直接绑定 model）
