@@ -9,6 +9,7 @@ from kotonebot.app.ui import (
     BootStage,
     ShellManifest,
     ShellPage,
+    ShellTab,
     SettingsSection,
     TextResolver,
 )
@@ -85,7 +86,17 @@ PAGES = (
         props=('prefsCtrl',),
     ),
 )
-"""tab 内的页面。"""
+"""应用的全部页面。"""
+
+TABS = (
+    ShellTab(key='overview', title_key='nav.overview', pages=('overview',), pinned=True),
+    ShellTab(
+        key='profile', pages=('control', 'tasks', 'settings', 'scheme', 'update', 'logs', 'about'),
+        per_profile=True,
+    ),
+    ShellTab(key='preferences', title_key='nav.preferences', pages=('preferences',)),
+)
+"""tab 栏的声明：总览固定页、profile tab 模板、偏好 tab。"""
 
 SETTINGS_SECTIONS = (
     SettingsSection(
@@ -153,6 +164,7 @@ def build_manifest(
         texts=texts,
         tasks=KaaTaskSource(store, profile_getter),
         pages=PAGES,
+        tabs=TABS,
         settings_sections=SETTINGS_SECTIONS,
         schedule_store=KaaScheduleStore(store),
         schedule_target=target,

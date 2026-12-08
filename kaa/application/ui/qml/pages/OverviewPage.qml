@@ -287,7 +287,7 @@ PageContainer {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     if (card._tabIdx < 0) {
-                                        TabManager.openTab(modelData.configName)
+                                        TabManager.openProfile(modelData.configName)
                                     } else {
                                         TabManager.setActiveTab(card._tabIdx)
                                     }
