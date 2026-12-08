@@ -335,12 +335,7 @@ class FakeUpdateController(QObject):
     def __init__(self) -> None:
         super().__init__()
         self.calls: list[Call] = []
-        self._changelog = "## Test\n- changelog"
         self._loading = False
-
-    @Property(str, constant=True)
-    def changelog(self) -> str:
-        return self._changelog
 
     @Slot()
     def loadVersionsAsync(self) -> None:
@@ -349,10 +344,6 @@ class FakeUpdateController(QObject):
     @Slot(str)
     def installVersion(self, v: str) -> None:
         self.calls.append(("installVersion", str(v)))
-
-    @Slot(result=str)
-    def changelogText(self) -> str:
-        return self._changelog
 
 
 
@@ -433,9 +424,9 @@ class FakeProduceController(QObject):
     def validateSolution(self, value: str) -> str:
         return "[]"
 
-    @Slot(result=str)
-    def idolCardsJson(self) -> str:
-        return "[]"
+    @Property('QVariantList', constant=True)
+    def idolCards(self) -> list:
+        return []
 
     @Slot(result=str)
     def produceActionsJson(self) -> str:

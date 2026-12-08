@@ -180,7 +180,7 @@ PageContainer {
     // ── 初始化 ────────────────────────────────────────
     function loadStaticData() {
         if (!produceCtrl) return
-        idolCards      = JSON.parse(produceCtrl.idolCardsJson())
+        idolCards      = produceCtrl.idolCards
         produceActions = JSON.parse(produceCtrl.produceActionsJson())
     }
 

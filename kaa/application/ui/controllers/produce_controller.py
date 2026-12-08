@@ -4,7 +4,9 @@
 """
 import json
 import logging
+import os
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from PySide6.QtCore import QObject, Property, Signal, Slot
 
@@ -30,6 +32,7 @@ class ProduceController(QObject):
         self._session = session
         self._dirty: bool = False
         self._model_ref = None
+        self._idol_cards: list[dict] | None = None
 
         ps = session.produce_solution_service
         if ps is not None:
@@ -236,28 +239,47 @@ class ProduceController(QObject):
 
     # ── 静态枚举数据 ─────────────────────────────────────
 
+    def _load_idol_cards(self) -> list[dict]:
+        """构建偶像卡列表（URI 由字符串拼接，见下），结果缓存在实例上。"""
+        from kaa.db.idol_card import IdolCard
+        from kaa.game_data.paths import sprites_path
+        # 游戏数据目录是相对路径（./resources/game_data），这里只做一次绝对化，
+        # 其余卡片的 URI 全部用字符串拼接，避免每张卡两次 Path.resolve()。
+        sprite_dir = sprites_path('idol_cards')
+        uri_base = 'file:///' + quote(
+            os.path.abspath(sprite_dir).replace(os.sep, '/'), safe='/:'
+        )
+        return [
+            {
+                'skin_id': c.skin_id,
+                'name': c.name,
+                'another_name': c.another_name,
+                'is_another': c.is_another,
+                'character_id': c.character_id,
+                'character_name': c.character_name,
+                'image_path': f'{uri_base}/{c.skin_id}_0.png',
+                'has_prima_stella': bool(c.prima_stella_consumption_set_id),
+                'image_path_2': f'{uri_base}/{c.skin_id}_2.png'
+                    if c.prima_stella_consumption_set_id else '',
+            }
+            for c in IdolCard.all()
+        ]
+
+    @Property('QVariantList', constant=True)
+    def idolCards(self) -> list[dict]:
+        """偶像卡静态数据（已解析的列表，QML 直接绑定，无需再 JSON.parse）。"""
+        if self._idol_cards is None:
+            try:
+                self._idol_cards = self._load_idol_cards()
+            except Exception:
+                logger.exception("Failed to load idol cards")
+                self._idol_cards = []
+        return self._idol_cards
+
     @Slot(result=str)
     def idolCardsJson(self) -> str:
         try:
-            from kaa.db.idol_card import IdolCard
-            from kaa.game_data.paths import sprites_path
-            cards = IdolCard.all()
-            sprite_dir = sprites_path('idol_cards')
-            return json.dumps([
-                {
-                    'skin_id': c.skin_id,
-                    'name': c.name,
-                    'another_name': c.another_name,
-                    'is_another': c.is_another,
-                    'character_id': c.character_id,
-                    'character_name': c.character_name,
-                    'image_path': (sprite_dir / f'{c.skin_id}_0.png').resolve().as_uri(),
-                    'has_prima_stella': bool(c.prima_stella_consumption_set_id),
-                    'image_path_2': (sprite_dir / f'{c.skin_id}_2.png').resolve().as_uri()
-                        if c.prima_stella_consumption_set_id else '',
-                }
-                for c in cards
-            ], ensure_ascii=False)
+            return json.dumps(self.idolCards, ensure_ascii=False)
         except Exception:
             logger.exception("Failed to load idol cards")
             return '[]'

@@ -6,7 +6,7 @@ from typing import Any, TYPE_CHECKING, TypeAlias, cast
 import json
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Property, Qt, Slot
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
@@ -24,9 +24,9 @@ if TYPE_CHECKING:
 class EditorController(ProduceController):
     """仅替换外部游戏数据列表，方案增删改查和校验均使用真实实现。"""
 
-    @Slot(result=str)
-    def idolCardsJson(self) -> str:
-        return "[]"
+    @Property('QVariantList', constant=True)
+    def idolCards(self) -> list:
+        return []
 
 
 Editor: TypeAlias = tuple[QQuickItem, EditorController, ProduceSolutionService, QQuickWindow, Path]

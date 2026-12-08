@@ -184,25 +184,6 @@ PageContainer {
                     }
                 }
             }
-
-            // ── 更新日志 ──────────────────────────────
-            GroupBox {
-                title: "更新日志"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-
-                TextArea {
-                    anchors.fill: parent
-                    readOnly: true
-                    wrapMode: TextArea.Wrap
-                    textFormat: TextEdit.MarkdownText
-                    text: updateCtrl ? updateCtrl.changelogText() : ""
-                    font.pixelSize: 13
-                    background: Rectangle {
-                        color: "transparent"
-                    }
-                }
-            }
         }
     }
 
