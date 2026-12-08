@@ -89,12 +89,19 @@ PAGES = (
 """应用的全部页面。"""
 
 TABS = (
-    ShellTab(key='overview', title_key='nav.overview', pages=('overview',), pinned=True),
     ShellTab(
-        key='profile', pages=('control', 'tasks', 'settings', 'scheme', 'update', 'logs', 'about'),
+        key='overview', title_key='nav.overview', icon='home_20_regular',
+        pages=('overview',), pinned=True,
+    ),
+    ShellTab(
+        key='profile', icon='xbox_controller_20_regular',
+        pages=('control', 'tasks', 'settings', 'scheme', 'update', 'logs', 'about'),
         per_profile=True,
     ),
-    ShellTab(key='preferences', title_key='nav.preferences', pages=('preferences',)),
+    ShellTab(
+        key='preferences', title_key='nav.preferences', icon='settings_20_regular',
+        pages=('preferences',),
+    ),
 )
 """tab 栏的声明：总览固定页、profile tab 模板、偏好 tab。"""
 
