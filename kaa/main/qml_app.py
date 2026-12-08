@@ -12,37 +12,22 @@ import threading
 from importlib.metadata import version as pkg_version, PackageNotFoundError
 from typing import cast
 from pathlib import Path
-from PySide6.QtCore import Qt, QUrl, QObject, Property, Signal, Slot, QMetaObject
-from kaa.application.ui.error_bridge import ErrorDialogBridge, set_bridge
+from PySide6.QtCore import Qt, QObject, Property, Signal, Slot
 from kaa.application.core.hotkeys import HotkeyManager
 from kaa.application.ui.controllers import (
-    TabManager,
     ProfileStoreBackend,
     AppThemeController,
 )
+from kaa.application.ui.controllers.schedule_controller import ScheduleController
 from kaa.application.ui.controllers.game_data_controller import GameDataUpdateController
 from kaa.application.ui.controllers.preferences_controller import PreferencesController
 from kaa.application.ui.controllers.telemetry_consent_controller import TelemetryConsentController
 from kaa.application.ui.controllers.notice_backend import NoticeBackend
-from kaa.application.ui.controllers.schedule_controller import ScheduleController
-from kaa.application.services.scheduler_service import SchedulerService
+from kaa.config.store import create_store
 from kaa.util.progress import ProgressAggregator
 from PySide6.QtGui import QColor, QFont, QIcon, QPalette
 from PySide6.QtWidgets import QApplication
-from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtQuick import QQuickWindow
-
-if sys.platform == 'win32':
-    from kaa.application.ui.platform_win32 import (
-        MaxHoverBridge,
-        TabBarHitTestBridge,
-        WindowStateBridge,
-        WindowEventFilter,
-        apply_window_style,
-        resolve_window_style,
-        setup_frameless_window,
-    )
 
 logger = logging.getLogger(__name__)
 
@@ -75,8 +60,9 @@ class _SplashBridge(QObject):
     showMigrationDialog   = Signal(list)
     readyChanged          = Signal(bool)
 
-    def __init__(self) -> None:
+    def __init__(self, store) -> None:
         super().__init__()
+        self._store = store
         self._status_text       = "正在初始化…"
         self._gd_checking       = False
         self._gd_downloading    = False
@@ -147,10 +133,9 @@ class _SplashBridge(QObject):
 
     def _check_and_show_changelog(self) -> None:
         try:
-            from kaa.config import manager as config_manager
             from kaa.application.services.update_service import get_changelogs_since
 
-            shared = config_manager.read_shared()
+            shared = self._store.read_shared()
             if shared.misc.last_seen_changelog != _APP_VERSION:
                 text = get_changelogs_since(shared.misc.last_seen_changelog)
                 if text:
@@ -160,7 +145,7 @@ class _SplashBridge(QObject):
 
     def _check_and_show_migration(self) -> None:
         try:
-            from kaa.config.migration import get_deferred_messages
+            from kaa.config import get_deferred_messages
 
             messages = get_deferred_messages()
             if messages:
@@ -180,10 +165,9 @@ class _SplashBridge(QObject):
     @Slot()
     def onChangelogDismissed(self) -> None:
         try:
-            from kaa.config import manager as config_manager
-            shared = config_manager.read_shared()
+            shared = self._store.read_shared()
             shared.misc.last_seen_changelog = _APP_VERSION
-            config_manager.write_shared(shared)
+            self._store.write_shared(shared)
         except Exception:
             logger.debug("Failed to save last_seen_changelog.", exc_info=True)
 
@@ -236,16 +220,16 @@ class _SplashBridge(QObject):
 
 def _startup_task(
     bridge: _SplashBridge,
-    tab_manager: TabManager,
+    store,
+    tab_manager,
     hotkey_mgr: HotkeyManager,
     game_data_ctrl: GameDataUpdateController,
-    scheduler_service: SchedulerService,
 ) -> None:
     """后台线程入口：应用 staging → 完整性校验 → (阻塞更新) → 还原 tabs → 就绪。"""
     # ── Step 0: 应用 pending staging ────────────────────────────────
     try:
         from kaa.game_data.updater import apply_pending
-        if apply_pending():
+        if apply_pending(store):
             bridge.onStatusChanged("正在应用游戏数据更新…")
             logger.info("Applied pending game data staging.")
     except BaseException:
@@ -261,7 +245,7 @@ def _startup_task(
         try:
             from kaa.game_data.updater import GameDataNetworkError, GameDataUpdater
             bridge.onStatusChanged("正在检查游戏资源…")
-            updater = GameDataUpdater(cancel=bridge._cancel_event)
+            updater = GameDataUpdater(store, cancel=bridge._cancel_event)
             outcome = updater.check_and_update(
                 progress_cb=None,
                 file_progress_cb=lambda name, dl, total: bridge.onFileProgress(name, dl, total),
@@ -294,7 +278,9 @@ def _startup_task(
     # ── Step 2: 还原已保存 tabs ─────────────────────────────────
     try:
         bridge.onStatusChanged("正在启动…")
-        tab_manager.restore_tabs()
+        shared = store.read_shared()
+        names = [n for n in (shared.profiles.open_tabs or []) if n in set(store.list())]
+        tab_manager.restore(names, shared.profiles.last_used)
     except Exception:
         logger.exception("Tab restoration failed; continuing.")
 
@@ -304,20 +290,9 @@ def _startup_task(
     except Exception:
         logger.exception("Failed to start hotkeys")
 
-    # ── Step 3.5: 启动定时调度 ───────────────────────────
-    # SchedulerService 及其 QTimer 归属主线程，本函数运行在后台线程，不能直接
-    # start()（否则触发 "Timers cannot be started from another thread"）。
-    # 用 QueuedConnection 投递到主线程事件循环执行。
-    try:
-        QMetaObject.invokeMethod(
-            scheduler_service,
-            "start",
-            Qt.ConnectionType.QueuedConnection,
-        )
-    except Exception:
-        logger.exception("Failed to start scheduler")
-
     # ── Step 4: 检查迁移和更新日志 ─────────────────────────────
+    # 外壳没有 Splash 对话框，这两个信号改由外壳的 Notice/Modal 承担，
+    # 此处保留桥上的信号发射，无人监听时为无操作。
     bridge._check_and_show_migration()
     bridge._check_and_show_changelog()
 
@@ -331,29 +306,13 @@ def _startup_task(
 
 # ── Entry point ────────────────────────────────────────────────────
 
-def _hotkey_stop(tab_manager: TabManager) -> None:
-    ts = tab_manager.get_active_task_service()
-    if ts is not None:
-        ts.stop_tasks()
-
-def _hotkey_get_pause(tab_manager: TabManager) -> bool | None:
-    ts = tab_manager.get_active_task_service()
-    if ts is None:
-        return None
-    return ts.get_pause_status()
-
-def _hotkey_pause(tab_manager: TabManager) -> None:
-    ts = tab_manager.get_active_task_service()
-    if ts is not None:
-        ts.request_pause()
-
-def _hotkey_resume(tab_manager: TabManager) -> None:
-    ts = tab_manager.get_active_task_service()
-    if ts is not None:
-        ts.request_resume()
-
 
 def apply_color_scheme(app: QApplication, color_scheme: str) -> None:
+    """把配色偏好写进 Qt 的样式提示。
+
+    :param app: 应用实例。
+    :param color_scheme: ``auto``/``light``/``dark``。
+    """
     if color_scheme not in ('auto', 'light', 'dark'):
         return
     style_hints = app.styleHints()
@@ -375,6 +334,11 @@ def apply_color_scheme(app: QApplication, color_scheme: str) -> None:
 
 
 def apply_theme_color(app: QApplication, color_value: str | None) -> None:
+    """把主题色写进调色板的强调色。
+
+    :param app: 应用实例。
+    :param color_value: 颜色字符串，空值忽略。
+    """
     if not color_value:
         return
     color = QColor(color_value)
@@ -389,7 +353,10 @@ def apply_theme_color(app: QApplication, color_value: str | None) -> None:
 
 
 def _install_sigint_handler(app: QApplication) -> None:
-    """Convert Windows Ctrl+C into a normal Qt event-loop shutdown request."""
+    """把 Windows 上的 Ctrl+C 转成正常的 Qt 退出请求。
+
+    :param app: 应用实例。
+    """
     if sys.platform != "win32":
         return
 
@@ -400,138 +367,132 @@ def _install_sigint_handler(app: QApplication) -> None:
     signal.signal(signal.SIGINT, _handle_sigint)
 
 
-def main() -> None:
-    """
-    启动 QML 主窗口，Multi-Profile 架构。
+def _active_run(tabs):
+    """取当前激活 tab 的运行控制器。
 
-    1. 创建 QApplication，加载 main.qml（显示 Splash）
-    2. 后台线程完成游戏数据更新 + 恢复 tabs
-    3. 用户通过 TitleBar 新建 tab → TabManager.openTab
+    :param tabs: 外壳的 tab 注册表。
+    :returns: 运行控制器，无激活 tab 时为 None。
     """
-    # ── 0. 设置 Fluent 控件样式 ─────────────────────────────────
+    index = tabs.activeTabIndex
+    if index is None or index < 0:
+        return None
+    return tabs.runCtrlAt(index)
+
+
+def _hotkey_stop(tabs) -> None:
+    run = _active_run(tabs)
+    if run is not None:
+        run.stop()
+
+
+def _hotkey_get_pause(tabs) -> bool | None:
+    run = _active_run(tabs)
+    if run is None:
+        return None
+    return run.is_paused
+
+
+def _hotkey_pause(tabs) -> None:
+    run = _active_run(tabs)
+    if run is not None:
+        run.pause()
+
+
+def _hotkey_resume(tabs) -> None:
+    run = _active_run(tabs)
+    if run is not None:
+        run.resume()
+
+
+def _app_font() -> QFont:
+    """按平台选择界面字体。
+
+    :returns: 应用的默认字体。
+    """
+    if sys.platform == 'win32':
+        return QFont("Microsoft YaHei UI", 9)
+    if sys.platform == 'darwin':
+        return QFont("PingFang SC", 13)
+    return QFont("Noto Sans CJK SC", 10)
+
+
+def build_shell(store):
+    """装配 kaa 的外壳会话，供入口与自检共用。
+
+    :param store: 配置 store。
+    :returns:（外壳, 后台启动阶段用的运行状态字典）。
+    """
+    from kotonebot.app.ui import Shell
+    from kaa.application.ui.shell.manifest import build_manifest
+
+    extras: dict[str, object] = {}
+    shell = Shell(build_manifest(store, extra_contexts=extras))
+    tabs = shell.tabs
+
+    notice = NoticeBackend()
+    game_data_ctrl = GameDataUpdateController(store, notice=notice)
+    bridge = _SplashBridge(store)
+    hotkey_mgr = HotkeyManager(
+        request_stop=lambda: _hotkey_stop(tabs),
+        get_pause_status=lambda: _hotkey_get_pause(tabs),
+        request_pause=lambda: _hotkey_pause(tabs),
+        request_resume=lambda: _hotkey_resume(tabs),
+    )
+
+    extras.update({
+        'GameDataCtrl': game_data_ctrl,
+        'TelemetryConsentController': TelemetryConsentController(store),
+        'PreferencesController': PreferencesController(store),
+        'ProfileStore': ProfileStoreBackend(tabs, store),
+        'splash': bridge,
+        'AppThemeController': AppThemeController(store),
+        'ScheduleController': ScheduleController(store),
+    })
+
+    bridge.showChangelogDialog.connect(
+        lambda title, content: shell.modal.show(
+            title,
+            content,
+            [{'text': shell.texts.resolve('ui.ok'), 'value': 'ok'}],
+        )
+    )
+    bridge.showMigrationDialog.connect(
+        lambda names: shell.notice.show('配置已迁移：' + '、'.join(str(n) for n in names))
+    )
+    return shell, {'bridge': bridge, 'hotkeys': hotkey_mgr, 'game_data': game_data_ctrl}
+
+
+def main() -> None:
+    """启动 kotonebot 外壳，装载 kaa 的页面与控制器。"""
     QQuickStyle.setStyle("FluentWinUI3")
 
-    # ── 1. 创建 QApplication ─────────────────────────────────────
     app = QApplication(sys.argv)
     app.setApplicationName("琴音小助手")
     app.setWindowIcon(QIcon(str(_ICON_PATH)))
-
-    # 处理 Windows 上 Ctrl C 退出
     _install_sigint_handler(app)
+    app.setFont(_app_font())
 
-    if sys.platform == "win32":
-        _font = QFont("Microsoft YaHei UI", 9)
-    elif sys.platform == "darwin":
-        _font = QFont("PingFang SC", 13)
-    else:
-        _font = QFont("Noto Sans CJK SC", 10)
-    app.setFont(_font)
+    store = create_store()
+    shared = store.read_shared()
+    apply_color_scheme(app, shared.interface.color_scheme)
+    apply_theme_color(app, shared.interface.theme_color)
 
-    # ── 2. 创建 controllers ─────────────────────────────────────
-    tab_manager = TabManager()
-    profile_store = ProfileStoreBackend(tab_manager)
-    notice = NoticeBackend()
-    app_theme = AppThemeController()
-    prefs_ctrl = PreferencesController()
-    telemetry_consent_ctrl = TelemetryConsentController()
-    hotkey_mgr = HotkeyManager(
-        request_stop=lambda: _hotkey_stop(tab_manager),
-        get_pause_status=lambda: _hotkey_get_pause(tab_manager),
-        request_pause=lambda: _hotkey_pause(tab_manager),
-        request_resume=lambda: _hotkey_resume(tab_manager),
-    )
+    from kotonebot.app.ui.contracts.manifest import BootStage
 
-    # ── 2.5 应用界面配色（必须在 QML 加载前设置，使 palette/暗色正确）──
-    from kaa.config import manager as config_manager
-    _shared = config_manager.read_shared()
-    apply_color_scheme(app, _shared.interface.color_scheme)
-    apply_theme_color(app, _shared.interface.theme_color)
+    shell, runtime = build_shell(store)
+    hotkey_mgr = runtime['hotkeys']
+    bridge = runtime['bridge']
+    game_data_ctrl = runtime['game_data']
 
-    # ── 3. 创建 bridge，加载 QML ────────────────────────────────
-    qml_file = _QML_DIR / "main.qml"
-    if not qml_file.exists():
-        logger.error("QML file not found: %s", qml_file)
-        raise FileNotFoundError(f"QML file not found: {qml_file}")
+    shell.add_boot_stage(BootStage(
+        key='正在启动…',
+        run=lambda: _startup_task(bridge, store, shell.tabs, hotkey_mgr, game_data_ctrl),
+    ))
 
-    bridge = _SplashBridge()
-    error_bridge = ErrorDialogBridge()
-    set_bridge(error_bridge)
-    engine = QQmlApplicationEngine()
+    logger.info("Starting Qt event loop (kotonebot shell mode).")
 
-    # ── 游戏数据后台更新控制器 ──────────────────────────────────
-    game_data_ctrl = GameDataUpdateController(notice=notice)
-
-    # ── 创建平台相关桥接对象 ────────────────────────────────────
-    max_hover_bridge = MaxHoverBridge() if sys.platform == 'win32' else None
-    tab_bar_bridge = TabBarHitTestBridge() if sys.platform == 'win32' else None
-    window_state_bridge = None
-
-    # 注册 QML 上下文属性
-    engine.rootContext().setContextProperty("splash", bridge)
-    engine.rootContext().setContextProperty("errorDialog", error_bridge)
-    engine.rootContext().setContextProperty("TabManager", tab_manager)
-    engine.rootContext().setContextProperty("ProfileStore", profile_store)
-    engine.rootContext().setContextProperty("Notice", notice)
-    engine.rootContext().setContextProperty('maxHoverBridge', max_hover_bridge)
-    engine.rootContext().setContextProperty('tabBarBridge', tab_bar_bridge)
-    engine.rootContext().setContextProperty('windowStateBridge', window_state_bridge)
-    engine.rootContext().setContextProperty('fluentFontPath',
-        str(_UI_DIR / "fonts" / "FluentSystemIcons-Regular.ttf").replace("\\", "/"))
-
-    engine.rootContext().setContextProperty("AppThemeController", app_theme)
-    engine.rootContext().setContextProperty("PreferencesController", prefs_ctrl)
-    engine.rootContext().setContextProperty("GameDataCtrl", game_data_ctrl)
-    engine.rootContext().setContextProperty("TelemetryConsentController", telemetry_consent_ctrl)
-
-    # ── 定时任务调度 ──────────────────────────────────────────────
-    schedule_ctrl = ScheduleController()
-    scheduler_service = SchedulerService(tab_manager)
-    tab_manager.setSchedulerBusyCheck(scheduler_service.isProfileBusyByScheduler)
-    tab_manager.setScheduleHandlers(
-        on_remove=schedule_ctrl.handleProfileRemoved,
-        on_rename=schedule_ctrl.handleProfileRenamed,
-    )
-    engine.rootContext().setContextProperty("ScheduleController", schedule_ctrl)
-    engine.rootContext().setContextProperty("SchedulerService", scheduler_service)
-
-    # 调度器写回 last_run 后通知 UI 刷新（任务执行完立即更新下次触发描述）
-    scheduler_service.configChanged.connect(schedule_ctrl.entriesChanged)
-
-    # 添加 QML 导入路径，使 qmldir 中注册的 AppTheme 单例对子目录组件可见
-    engine.addImportPath(str(_QML_DIR))
-
-    engine.load(QUrl.fromLocalFile(str(qml_file)))
-
-    if not engine.rootObjects():
-        logger.error("Failed to load QML file. Exiting.")
-        return
-
-    # ── 5. 无边框窗口 + Win32 event filter + 窗口特效（仅 Windows）──
-    if sys.platform == 'win32' and max_hover_bridge is not None and tab_bar_bridge is not None:
-        window = cast(QQuickWindow, engine.rootObjects()[0])
-        hwnd = int(window.winId())
-        window_state_bridge = WindowStateBridge(window)
-        engine.rootContext().setContextProperty('windowStateBridge', window_state_bridge)
-        setup_frameless_window(hwnd)
-        apply_window_style(hwnd, resolve_window_style(_shared.interface.window_style))
-        _win_event_filter = WindowEventFilter(window, max_hover_bridge, tab_bar_bridge)
-        app.installNativeEventFilter(_win_event_filter)
-
-    # ── 5. 后台线程：应用 staging / 完整性校验 → 恢复 tabs ──────
-    _startup_thread = threading.Thread(
-        target=_startup_task,
-        args=(bridge, tab_manager, hotkey_mgr, game_data_ctrl, scheduler_service),
-        daemon=True,
-    )
-    _startup_thread.start()
-
-    # ── 6. 运行 Qt 事件循环 ─────────────────────────────────────
-    logger.info("Starting Qt event loop (Multi-Profile QML mode).")
-    exit_code = app.exec()
+    try:
+        exit_code = shell.run()
+    finally:
+        hotkey_mgr.stop()
     logger.info("Qt event loop exited with code %s.", exit_code)
-
-    # ── 7. 清理 ─────────────────────────────────────────────────
-    scheduler_service.stop()
-    hotkey_mgr.stop()
-    set_bridge(None)
-    del engine

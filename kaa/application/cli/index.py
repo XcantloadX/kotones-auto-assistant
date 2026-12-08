@@ -11,7 +11,7 @@ import click
 from kaa.main.kaa import Kaa
 from kaa.tasks import TASK_CATALOG
 from kaa.application.services.task_service import TaskService
-from kaa.config import manager as config_manager
+from kaa.config.store import create_store
 
 
 @dataclass
@@ -34,14 +34,15 @@ def cli_root_dir() -> str:
 
 
 def make_kaa(config: str | None, allow_multi_profile: bool = False) -> Kaa:
+    store = create_store()
     if config is None:
-        profiles = config_manager.list_profiles()
+        profiles = store.list()
         if len(profiles) > 1 and not allow_multi_profile:
             names = ', '.join(profiles)
             raise click.UsageError(
                 f'Multiple profiles found ({names}). Please specify one with -c/--config.'
             )
-    return Kaa(profile_name=config)
+    return Kaa(store, profile_name=config)
 
 
 @click.group(invoke_without_command=True)

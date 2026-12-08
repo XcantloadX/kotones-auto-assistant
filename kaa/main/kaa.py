@@ -13,8 +13,9 @@ from kotonebot.client.host import (
 )
 from kotonebot.client.host.mumu12_host import Mumu12V5Host
 from kotonebot.client.host.protocol import Instance, AdbHostConfig
+from kotonebot.app.profile import ProfileStore
 from kaa.config.schema import KaaConfig
-from kaa.config import upgrade_config
+from kaa.config.shared import KaaSharedSettings
 from kotonebot.util import is_windows
 from kaa.errors import ElevationRequiredError, WindowsOnlyError
 from kaa.constants import PLAYCOVER_BUNDLE_ID
@@ -77,20 +78,22 @@ class KaaDeviceFactory:
 
         与 ``__call__`` 等价，但不依赖 ``kaa_context.conf()`` 的线程局部状态。
         """
-        from kotonebot.config.config import conf
+        self.target_screenshot_interval = config.backend.target_screenshot_interval
+
+        from kotonebot.runtime import runtime_config
         from kotonebot.client.scaler import PortraitGameScaler
-        conf().device.default_scaler_factory = lambda: PortraitGameScaler()
-        conf().device.default_logic_resolution = Size(720, 1280)
+        runtime_config().device.default_scaler_factory = lambda: PortraitGameScaler()
+        runtime_config().device.default_logic_resolution = Size(720, 1280)
         self._setup_global_device_conf()
         self.backend_instance = self._get_backend_instance(config)
         self._ensure_instance_running(self.backend_instance, config)
         return self._create_device_impl(self.backend_instance, config)
 
     def _setup_global_device_conf(self):
-        from kotonebot.config.config import conf
+        from kotonebot.runtime import runtime_config
         from kotonebot.client.scaler import PortraitGameScaler
-        conf().device.default_scaler_factory = lambda: PortraitGameScaler()
-        conf().device.default_logic_resolution = Size(720, 1280)
+        runtime_config().device.default_scaler_factory = lambda: PortraitGameScaler()
+        runtime_config().device.default_logic_resolution = Size(720, 1280)
 
     def _get_backend_instance(self, config: KaaConfig) -> Any:
         """
@@ -279,18 +282,21 @@ class Kaa:
     """
     琴音小助手 kaa 主类。由其他 GUI/TUI 调用。
 
-    :param config_path: 配置文件目录路径
+    :param store: 配置 store，由应用入口创建后注入。
     :param profile_name: 指定 profile 名称。传入时跳过配置发现，直接使用该 profile。
     """
-    def __init__(self, config_path: str = './conf', profile_name: str | None = None):
+    def __init__(
+        self,
+        store: ProfileStore[KaaConfig, KaaSharedSettings],
+        profile_name: str | None = None,
+    ):
+        self._store = store
         self._profile_name = profile_name
 
         if profile_name is None:
-            upgrade_config()
             self._init_config()
         else:
-            from kaa.config import manager  # noqa: PLC0415
-            self._config = manager.read(profile_name, not_exist='create')
+            self._config = store.read(profile_name, not_exist='create')
 
         self.version = importlib.metadata.version('ksaa')
 
@@ -308,21 +314,20 @@ class Kaa:
 
     def _init_config(self) -> None:
         """从磁盘加载当前 profile 并注入运行时上下文。"""
-        from kaa.config import manager  # noqa: PLC0415
         from kaa.kaa_context import init  # noqa: PLC0415
 
-        shared = manager.read_shared()
+        shared = self._store.read_shared()
         name = shared.profiles.last_used
         if not name:
-            profiles = manager.list_profiles()
+            profiles = self._store.list()
             name = profiles[0] if profiles else 'default'
-            manager.create(name, exist='ok')
+            self._store.create(name, exist='ok')
             shared.profiles.last_used = name
-            manager.write_shared(shared)
+            self._store.write_shared(shared)
 
-        self._config = manager.read(name, not_exist='create')
+        self._config = self._store.read(name, not_exist='create')
         self._profile_name = name
-        init(self._config, name)
+        init(self._config, name, self._store)
         logger.info("Loaded profile '%s'", name)
 
     def _create_device(self) -> Device:
@@ -332,7 +337,7 @@ class Kaa:
         ``vars`` / ``device`` 等上下文对象。后端实例的注入放在
         ``on_context_ready`` 钩子里。
         """
-        from kotonebot.config.config import conf
+        from kotonebot.runtime import runtime_config
         from kaa.tasks.globals import global_interrupt
 
         logger.info("Initializing Device...")
@@ -341,7 +346,7 @@ class Kaa:
             raise RuntimeError('Backend instance was not initialized.')
 
         # 注册全局 Loop 回调：每次 Loop 迭代前自动处理网络错误等全局弹窗。
-        conf().loop.loop_callbacks = [global_interrupt]
+        runtime_config().loop.loop_callbacks = [global_interrupt]
 
         # 启动时预检：截图验证窗口分辨率可缩放，不兼容则友好提示并阻止任务启动。
         self._preflight_resolution(device)
@@ -399,16 +404,20 @@ class Kaa:
         return self._config
 
     @property
+    def store(self) -> ProfileStore[KaaConfig, KaaSharedSettings]:
+        """当前应用的配置 store。"""
+        return self._store
+
+    @property
     def is_running(self) -> bool:
         """当前是否有正在执行的运行。"""
         return self._active_handle is not None and self._active_handle.is_running
 
     def _refresh_config(self) -> KaaConfig:
         """每次运行前重新读取 profile 配置，避免运行期配置漂移。"""
-        from kaa.config import manager as config_manager
         assert self._profile_name is not None, \
             "Kaa not initialized. Call with a profile_name or ensure _init_config() has been called."
-        self._config = config_manager.read(self._profile_name)
+        self._config = self._store.read(self._profile_name)
         return self._config
 
     def _make_hooks(self, config: KaaConfig, profile_name: str) -> RunHooks:

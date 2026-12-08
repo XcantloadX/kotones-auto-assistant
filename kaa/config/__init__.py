@@ -1,3 +1,5 @@
+from kotonebot.app.profile import MigrationMessage, ProfileLoadError, get_deferred_messages
+
 from .schema import (
     KaaConfig,
     PurchaseConfig,
@@ -16,7 +18,7 @@ from .schema import (
     IdleModeConfig,
     CONFIG_VERSION_CODE,
 )
-from .shared import SharedConfig, SharedMiscConfig, ProfilesConfig
+from .shared import KaaSharedSettings, MiscSettings
 from .const import (
     ConfigEnum,
     Priority,
@@ -26,9 +28,11 @@ from .const import (
 )
 from ..kaa_context import conf
 
-# 配置升级逻辑
-from .migrations import LATEST_VERSION, upgrade_config
-from .migration import get_deferred_messages, MigrationMessage
+# 配置迁移链
+from .migrations import migration_chain
+
+# 配置 store
+from .store import create_store
 
 # 卡组配置
 from .deck import CardDeck, CardDeckManager
@@ -53,9 +57,8 @@ __all__ = [
     "IdleModeConfig",
     "CONFIG_VERSION_CODE",
     # shared 导出
-    "SharedConfig",
-    "SharedMiscConfig",
-    "ProfilesConfig",
+    "KaaSharedSettings",
+    "MiscSettings",
     "conf",
     # const 导出
     "ConfigEnum",
@@ -63,11 +66,13 @@ __all__ = [
     "APShopItems",
     "DailyMoneyShopItems",
     "ProduceAction",
-    # upgrade 导出
-    "upgrade_config",
-    "LATEST_VERSION",
+    # 迁移导出
+    "migration_chain",
     "get_deferred_messages",
     "MigrationMessage",
+    "ProfileLoadError",
+    # store 导出
+    "create_store",
     # deck 导出
     "CardDeck",
     "CardDeckManager",

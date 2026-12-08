@@ -1,8 +1,9 @@
 import warnings
 
 try:
-    from ..util.telemetry import setup  # noqa: F401
-    setup()
+    from kaa.config.store import create_store
+    from ..util.telemetry import setup
+    setup(create_store())
 except Exception as e:
     print(f'Failed to set up telemetry: {e}')
 

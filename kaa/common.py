@@ -8,7 +8,6 @@ from enum import IntEnum, Enum
 
 from pydantic import BaseModel, ConfigDict
 
-# TODO: from kotonebot import config (context) 会和 kotonebot.config 冲突
 from kotonebot import logging
 from kaa.config.schema import KaaConfig
 

@@ -6,6 +6,10 @@ from typing import TYPE_CHECKING, cast
 from PySide6.QtCore import QObject, Property, Signal
 
 if TYPE_CHECKING:
+    from kotonebot.app.profile import ProfileStore
+
+    from kaa.config.schema import KaaConfig
+    from kaa.config.shared import KaaSharedSettings
     from .tab_manager import TabManager
 
 
@@ -13,9 +17,15 @@ class ProfileStoreBackend(QObject):
     currentProfileChanged = Signal()
     profilesChanged = Signal()
 
-    def __init__(self, tab_manager: 'TabManager', parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        tab_manager: 'TabManager',
+        store: 'ProfileStore[KaaConfig, KaaSharedSettings]',
+        parent: QObject | None = None,
+    ) -> None:
         super().__init__(parent)
         self._tab_manager = tab_manager
+        self._store = store
         self._current_profile_name = ''
         self._profiles_json = '{"profiles":[]}'
 
@@ -52,8 +62,7 @@ class ProfileStoreBackend(QObject):
 
     def _build_profiles_json(self) -> str:
         try:
-            from kaa.config import manager
-            names = manager.list_profiles()
+            names = self._store.list()
             profiles = [{'label': n, 'value': n} for n in names]
             return json.dumps({'profiles': profiles}, ensure_ascii=False)
         except Exception:

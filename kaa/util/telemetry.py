@@ -4,6 +4,13 @@ import os
 import platform
 import sys
 from asyncio import CancelledError
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from kotonebot.app.profile import ProfileStore
+
+    from kaa.config.schema import KaaConfig
+    from kaa.config.shared import KaaSharedSettings
 
 logger = logging.getLogger(__name__)
 
@@ -12,15 +19,13 @@ def is_dev() -> bool:
     return not os.path.exists('./kaa.exe')
 
 
-def is_enabled() -> bool:
-    from kaa.config import manager  # noqa: PLC0415
-    return bool(manager.read_shared().telemetry.sentry)
+def is_enabled(store: 'ProfileStore[KaaConfig, KaaSharedSettings]') -> bool:
+    return bool(store.read_shared().telemetry.sentry)
 
 
-def is_pending() -> bool:
+def is_pending(store: 'ProfileStore[KaaConfig, KaaSharedSettings]') -> bool:
     """是否尚有未设置的匿名上报配置项（总开关 sentry、截图上传 upload_screenshot 或统计数据收集 statics 为 None）。"""
-    from kaa.config import manager  # noqa: PLC0415
-    telemetry_cfg = manager.read_shared().telemetry
+    telemetry_cfg = store.read_shared().telemetry
     return (
         telemetry_cfg.sentry is None
         or telemetry_cfg.upload_screenshot is None
@@ -28,29 +33,28 @@ def is_pending() -> bool:
     )
 
 
-def set_enabled(value: bool) -> None:
+def set_enabled(store: 'ProfileStore[KaaConfig, KaaSharedSettings]', value: bool) -> None:
     """持久化匿名上报总开关的启用状态到 _shared.json。"""
-    _set_enabled(value)
+    shared = store.read_shared()
+    shared.telemetry.sentry = value
+    store.write_shared(shared)
 
 
-def set_consent(sentry: bool, upload_screenshot: bool, statics: bool) -> None:
+def set_consent(
+    store: 'ProfileStore[KaaConfig, KaaSharedSettings]',
+    sentry: bool,
+    upload_screenshot: bool,
+    statics: bool,
+) -> None:
     """同时持久化匿名上报总开关、截图上传开关与统计数据收集开关到 _shared.json。"""
-    from kaa.config import manager  # noqa: PLC0415
-    shared = manager.read_shared()
+    shared = store.read_shared()
     shared.telemetry.sentry = bool(sentry)
     shared.telemetry.upload_screenshot = bool(upload_screenshot)
     shared.telemetry.statics = bool(statics)
-    manager.write_shared(shared)
+    store.write_shared(shared)
 
 
-def _set_enabled(value: bool) -> None:
-    from kaa.config import manager  # noqa: PLC0415
-    shared = manager.read_shared()
-    shared.telemetry.sentry = value
-    manager.write_shared(shared)
-
-
-def setup():
+def setup(store: 'ProfileStore[KaaConfig, KaaSharedSettings]') -> None:
     # 开发环境（源码/调试解释器）下不初始化遥测，也不弹窗询问。
     if is_dev():
         logger.info('Development mode detected, telemetry disabled.')
@@ -61,8 +65,7 @@ def setup():
 
     import sentry_sdk
 
-    from kaa.config import manager  # noqa: PLC0415
-    shared = manager.read_shared()
+    shared = store.read_shared()
 
     # 未启用（False）或尚未征得同意（None）时不初始化遥测。首次启动由 GUI 通过
     # TelemetryConsentController 弹窗询问，写入后下次启动生效。
@@ -71,7 +74,7 @@ def setup():
         return
 
     # 延迟导入避免与 telemetry_screenshot（反向依赖 is_enabled/is_dev）形成循环。
-    from kaa.util.telemetry_screenshot import screenshot_before_send  # noqa: PLC0415
+    from kaa.util.telemetry_screenshot import make_screenshot_hook  # noqa: PLC0415
 
     sentry_sdk.init(
         "http://4ca21281d59148989b00454488e759c0@bugsink.1ichika.de/1",
@@ -89,7 +92,7 @@ def setup():
 
         # 为 LoggingIntegration 上报的 error 级日志事件附加截图上传（异常事件由
         # sentry_middleware 处理）。详见 telemetry_screenshot.screenshot_before_send。
-        before_send=screenshot_before_send,
+        before_send=make_screenshot_hook(store),
     )
     _attach_global_tags()
     logger.info('Telemetry initialized.')

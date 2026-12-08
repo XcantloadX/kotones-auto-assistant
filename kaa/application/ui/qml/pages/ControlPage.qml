@@ -1,9 +1,10 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../components"
-import "../components/controls"
-import "../components/form"
+import KotonebotUi 1.0
+import KotonebotUi.Components 1.0
+
+
 import "../dialogs"
 
 // 控制页：任务运行控制 + 快速开关 + 状态列表 + 进度

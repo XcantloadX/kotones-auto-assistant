@@ -1,6 +1,6 @@
 name: Publish
 
-# 一次触发产出全部发布物：wheel + sdist（PyPI）+ GitHub Release 草稿附件。
+# 一次触发产出全部发布物：wheel + sdist（PyPI）+ GitHub Release（默认正式发布，草稿仅用于测试）。
 # 两种触发方式：推送 v* tag 自动发布全部目标；手动触发可取消勾选，方便只构建、只发其一。
 # 版本号唯一来源是 pyproject.toml 的 [project].version，tag 必须严格等于 v<版本>。
 on:
@@ -11,9 +11,13 @@ on:
         type: boolean
         default: true
       publish_release:
-        description: '创建 GitHub Release（草稿，附构建产物）'
+        description: '创建 GitHub Release（默认正式发布，附构建产物）'
         type: boolean
         default: true
+      draft_release:
+        description: '以草稿形式创建 GitHub Release（仅用于测试）'
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
@@ -113,7 +117,7 @@ jobs:
 
   # Release 说明文本复用 tools/release_notes.py：CHANGELOG 对应段落 + 完整历史 + 下载说明
   release:
-    name: Draft GitHub release
+    name: Publish GitHub release
     needs: build
     # tag push 事件没有 inputs，需显式放行；手动触发时仍按勾选决定。
     if: github.event_name == 'push' || inputs.publish_release
@@ -151,14 +155,20 @@ jobs:
             exit 1
           fi
 
-      - name: Create draft release
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.tag }}
+          DRAFT: ${{ inputs.draft_release }}
         run: |
+          if [ "$DRAFT" = "true" ]; then
+            draft_args=(--draft)
+          else
+            draft_args=()
+          fi
           gh release create "$TAG" \
             dist/* \
-            --draft \
+            "${draft_args[@]}" \
             --target "$GITHUB_SHA" \
             --title "$TAG" \
             --notes-file "$RUNNER_TEMP/release-body.md"

@@ -10,7 +10,11 @@ from datetime import datetime
 
 from PySide6.QtCore import QObject, Property, Signal, Slot
 
-from kaa.config import manager as config_manager
+from kotonebot.app.profile import ProfileStore
+
+from kaa.config.scheduler import read_scheduler, write_scheduler
+from kaa.config.schema import KaaConfig
+from kaa.config.shared import KaaSharedSettings
 from kotonebot.app.schedule import ProfileId
 
 from kaa.config.scheduler import (
@@ -29,15 +33,20 @@ class ScheduleController(QObject):
     operationSucceeded = Signal(str)
     operationFailed = Signal(str)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        store: ProfileStore[KaaConfig, KaaSharedSettings],
+        parent: QObject | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._store = store
 
     # ── QML Properties ───────────────────────────────────────────────
 
     @Slot(result=str)
     def entriesJson(self) -> str:
         """返回所有条目的 JSON 数组。"""
-        config = config_manager.read_scheduler()
+        config = read_scheduler(self._store)
         items = []
         for e in config.entries:
             items.append({
@@ -56,7 +65,7 @@ class ScheduleController(QObject):
     @Slot(result=str)
     def nextRunJson(self) -> str:
         """返回最近的启用条目及下次触发时间描述（供 Overview 卡片）。"""
-        config = config_manager.read_scheduler()
+        config = read_scheduler(self._store)
         now = datetime.now()
         enabled = [e for e in config.entries if e.enabled]
         if not enabled:
@@ -99,7 +108,7 @@ class ScheduleController(QObject):
     @Slot(result=str)
     def profilesJson(self) -> str:
         """返回所有 profile 名称列表（供下拉选择）。"""
-        return json.dumps(config_manager.list_profiles(), ensure_ascii=False)
+        return json.dumps(self._store.list(), ensure_ascii=False)
 
     # ── CRUD Slots ───────────────────────────────────────────────────
 
@@ -108,7 +117,7 @@ class ScheduleController(QObject):
         """新增条目。json_str 包含 name, profileName, triggerType, triggerTime, triggerWeekdays。"""
         try:
             data = json.loads(json_str)
-            config = config_manager.read_scheduler()
+            config = read_scheduler(self._store)
             trigger_data = data.get('trigger', {})
             entry = ScheduleEntry(
                 name=data.get('name', ''),
@@ -120,7 +129,7 @@ class ScheduleController(QObject):
                 },
             )
             config.entries.append(entry)
-            config_manager.write_scheduler(config)
+            write_scheduler(self._store, config)
             self.entriesChanged.emit()
             self.operationSucceeded.emit(f'已添加定时任务: {entry.name}')
         except Exception as exc:
@@ -132,7 +141,7 @@ class ScheduleController(QObject):
         """更新条目。"""
         try:
             data = json.loads(json_str)
-            config = config_manager.read_scheduler()
+            config = read_scheduler(self._store)
             for e in config.entries:
                 if e.id == entry_id:
                     if 'name' in data:
@@ -153,7 +162,7 @@ class ScheduleController(QObject):
             else:
                 self.operationFailed.emit(f'条目 {entry_id} 不存在')
                 return
-            config_manager.write_scheduler(config)
+            write_scheduler(self._store, config)
             self.entriesChanged.emit()
             self.operationSucceeded.emit('定时任务已更新')
         except Exception as exc:
@@ -164,9 +173,9 @@ class ScheduleController(QObject):
     def removeEntry(self, entry_id: str) -> None:
         """删除条目。"""
         try:
-            config = config_manager.read_scheduler()
+            config = read_scheduler(self._store)
             config.entries = [e for e in config.entries if e.id != entry_id]
-            config_manager.write_scheduler(config)
+            write_scheduler(self._store, config)
             self.entriesChanged.emit()
             self.operationSucceeded.emit('定时任务已删除')
         except Exception as exc:
@@ -177,12 +186,12 @@ class ScheduleController(QObject):
     def setEntryEnabled(self, entry_id: str, enabled: bool) -> None:
         """启用/禁用条目。"""
         try:
-            config = config_manager.read_scheduler()
+            config = read_scheduler(self._store)
             for e in config.entries:
                 if e.id == entry_id:
                     e.enabled = enabled
                     break
-            config_manager.write_scheduler(config)
+            write_scheduler(self._store, config)
             self.entriesChanged.emit()
         except Exception as exc:
             logger.exception("Failed to toggle schedule entry")
@@ -192,21 +201,21 @@ class ScheduleController(QObject):
 
     def handleProfileRemoved(self, name: str) -> None:
         """当配置被删除时调用，移除关联的调度条目。"""
-        config = config_manager.read_scheduler()
+        config = read_scheduler(self._store)
         before = len(config.entries)
         config.entries = [e for e in config.entries if e.target != name]
         if len(config.entries) != before:
-            config_manager.write_scheduler(config)
+            write_scheduler(self._store, config)
             self.entriesChanged.emit()
 
     def handleProfileRenamed(self, old_name: str, new_name: str) -> None:
         """当配置被重命名时调用，更新关联的调度条目。"""
-        config = config_manager.read_scheduler()
+        config = read_scheduler(self._store)
         changed = False
         for e in config.entries:
             if e.target == old_name:
                 e.target = ProfileId(new_name)
                 changed = True
         if changed:
-            config_manager.write_scheduler(config)
+            write_scheduler(self._store, config)
             self.entriesChanged.emit()

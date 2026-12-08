@@ -14,7 +14,10 @@ from PySide6.QtCore import QObject, Property, Signal, Slot
 
 from kaa.application.ui.kaa_session import KaaSession
 from kaa.application.ui.error_bridge import get_bridge
-from kaa.config.errors import ConfigLoadError
+from kotonebot.app.profile import ProfileLoadError, ProfileStore
+
+from kaa.config.schema import KaaConfig
+from kaa.config.shared import KaaSharedSettings
 from .run_controller import RunController
 from .settings_controller import SettingsController
 from .progress_bridge import ProgressBridge
@@ -59,8 +62,13 @@ class TabManager(QObject):
     operationFailed = Signal(str)
     capturePageRequested = Signal(int)     # capture mode: navigate to page index
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        store: ProfileStore[KaaConfig, KaaSharedSettings],
+        parent: QObject | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._store = store
         self._tabs: list[_TabEntry] = []
         self._active_index: int = 0
         self._batch_mode: str = ''          # '' | 'sequential' | 'parallel'
@@ -122,7 +130,7 @@ class TabManager(QObject):
         self.tabsChanged.emit()
         self.activeTabChanged.emit()
 
-    def _show_config_error(self, exc: ConfigLoadError, count: int = 1) -> None:
+    def _show_config_error(self, exc: ProfileLoadError, count: int = 1) -> None:
         """向用户展示配置读取失败的提示。"""
         message = (
             f'配置文件 {exc.path} 无法读取：\n{exc.reason}\n\n'
@@ -137,12 +145,11 @@ class TabManager(QObject):
 
     def _save_tabs(self) -> None:
         try:
-            from kaa.config import manager
-            shared = manager.read_shared()
+            shared = self._store.read_shared()
             shared.profiles.open_tabs = [t.config_name for t in self._tabs]
             active = self._active_entry()
             shared.profiles.last_used = active.config_name if active is not None else None
-            manager.write_shared(shared)
+            self._store.write_shared(shared)
         except Exception:
             logger.exception('Failed to save tab list')
 
@@ -163,21 +170,20 @@ class TabManager(QObject):
     def restore_tabs(self) -> None:
         """从 shared config 恢复已保存的 tabs，在后台线程中调用。"""
         try:
-            from kaa.config import manager
-            shared = manager.read_shared()
+            shared = self._store.read_shared()
             names = shared.profiles.open_tabs or []
             last_used = shared.profiles.last_used
-            available = set(manager.list_profiles())
+            available = set(self._store.list())
 
             names = [n for n in names if n in available]
             entries: list[_TabEntry] = []
-            config_errors: list[ConfigLoadError] = []
+            config_errors: list[ProfileLoadError] = []
             for name in names:
                 try:
-                    session = KaaSession(name)
+                    session = KaaSession(name, self._store)
                     session.initialize()
                     entries.append(_TabEntry(session=session))
-                except ConfigLoadError as e:
+                except ProfileLoadError as e:
                     logger.warning('Failed to restore tab %s: %s', name, e)
                     config_errors.append(e)
                 except Exception:
@@ -251,7 +257,7 @@ class TabManager(QObject):
                     # （避免 QML 页面在初始化前已创建好，导致任务列表为空）
                     if entry.run_ctrl is not None:
                         entry.run_ctrl.tasksChanged.emit()
-                except ConfigLoadError as e:
+                except ProfileLoadError as e:
                     logger.warning('Failed to initialize tab %s: %s', config_name, e)
                     self._remove_entry(entry)
                     self.tabOpenFailed.emit(str(e))
@@ -335,8 +341,7 @@ class TabManager(QObject):
     def createProfile(self, name: str) -> bool:
         """创建新配置并打开对应 tab。"""
         try:
-            from kaa.config import manager
-            manager.create(name, exist='ok')
+            self._store.create(name, exist='ok')
             self.openTab(name)
             self.operationSucceeded.emit(f'已创建配置: {name}')
             return True
@@ -348,8 +353,7 @@ class TabManager(QObject):
     def renameProfile(self, old_name: str, new_name: str) -> bool:
         """重命名配置文件。若该配置有打开的 tab，先关闭再用新名重新打开。"""
         try:
-            from kaa.config import manager
-            manager.rename(old_name, new_name)
+            self._store.rename(old_name, new_name)
             was_open = self.isTabOpen(old_name)
             if was_open:
                 for i, entry in enumerate(self._tabs):
@@ -375,8 +379,7 @@ class TabManager(QObject):
     def deleteProfile(self, name: str) -> bool:
         """删除配置文件。调用前应先通过 closeTabForConfig 关闭 tab。"""
         try:
-            from kaa.config import manager
-            manager.remove(name, not_exist='ok')
+            self._store.remove(name, not_exist='ok')
             if self._schedule_handlers is not None:
                 self._schedule_handlers(name)
             self.operationSucceeded.emit(f'已删除配置: {name}')
@@ -474,8 +477,7 @@ class TabManager(QObject):
     def allConfigsJson(self) -> str:
         """返回所有配置（含未打开的），带 tabIndex / isActive / isRunning。"""
         try:
-            from kaa.config import manager
-            all_names = manager.list_profiles()
+            all_names = self._store.list()
             open_map = {t.config_name: i for i, t in enumerate(self._tabs)}
             running_map = {t.config_name: t.is_running for t in self._tabs}
             return json.dumps([
@@ -501,8 +503,7 @@ class TabManager(QObject):
     def availableConfigsJson(self) -> str:
         """返回未在任何 tab 中打开的配置列表。"""
         try:
-            from kaa.config import manager
-            all_configs = manager.list_profiles()
+            all_configs = self._store.list()
             open_names = {t.config_name for t in self._tabs}
             available = [n for n in all_configs if n not in open_names]
             return json.dumps(available, ensure_ascii=False)

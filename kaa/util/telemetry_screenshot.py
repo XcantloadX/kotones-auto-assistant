@@ -28,11 +28,15 @@ import os
 import threading
 import time
 from collections import deque
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Callable, cast
 
 import requests
 
 from kaa.constants import SCREENSHOT_UPLOAD_URL
+from kotonebot.app.profile import ProfileStore
+
+from kaa.config.schema import KaaConfig
+from kaa.config.shared import KaaSharedSettings
 from kaa.util.telemetry import is_dev, is_enabled
 
 if TYPE_CHECKING:
@@ -96,7 +100,12 @@ def _is_logging_mechanism_exception(data: dict) -> bool:
         return False
 
 
-def screenshot_before_send(event: 'Event', hint: 'Hint') -> 'Event | None':
+def screenshot_before_send(
+    event: 'Event',
+    hint: 'Hint',
+    *,
+    store: ProfileStore[KaaConfig, KaaSharedSettings],
+) -> 'Event | None':
     """Sentry before_send 钩子：为 error 级别的纯日志事件附加截图上传。
 
     异常事件（event 含 ``exception``）已由 _capture_sentry 同步上传，此处仅覆盖
@@ -132,13 +141,28 @@ def screenshot_before_send(event: 'Event', hint: 'Hint') -> 'Event | None':
         return event
 
     try:
-        screenshot_id = upload_report_screenshot()
+        screenshot_id = upload_report_screenshot(store=store)
         if screenshot_id:
             data.setdefault('tags', {})['screenshot_id'] = screenshot_id
     except Exception:
         # 截图/上传失败一律降级，不影响 Sentry 上报主流程。
         logger.warning('Failed to attach screenshot for log error event.', exc_info=True)
     return event
+
+
+def make_screenshot_hook(
+    store: ProfileStore[KaaConfig, KaaSharedSettings],
+) -> 'Callable[[Event, Hint], Event | None]':
+    """构造 Sentry before_send 钩子，并把配置 store 绑定进去。
+
+    :param store: 配置 store。
+    :return: 可直接传给 ``sentry_sdk.init(before_send=...)`` 的钩子。
+    """
+
+    def _hook(event: 'Event', hint: 'Hint') -> 'Event | None':
+        return screenshot_before_send(event, hint, store=store)
+
+    return _hook
 
 
 def _resolve_report_screenshot() -> tuple[object | None, str]:
@@ -166,7 +190,10 @@ def _resolve_report_screenshot() -> tuple[object | None, str]:
     return None, ''
 
 
-def upload_report_screenshot() -> str | None:
+def upload_report_screenshot(
+    *,
+    store: ProfileStore[KaaConfig, KaaSharedSettings],
+) -> str | None:
     """错误上报时上传截图：优先复用上次截图数据，无数据时现场截图。
 
     上传成功后返回带来源前缀（``[last]``/``[now]``）的截图 ID，用于
@@ -178,13 +205,18 @@ def upload_report_screenshot() -> str | None:
     image_bgr, prefix = _resolve_report_screenshot()
     if image_bgr is None:
         return None
-    upload_id = upload_screenshot(image_bgr)
+    upload_id = upload_screenshot(image_bgr, store=store)
     if upload_id:
         return f'[{prefix}]{upload_id}'
     return None
 
 
-def _post_media(data: bytes, content_type: str) -> str | None:
+def _post_media(
+    data: bytes,
+    content_type: str,
+    *,
+    store: ProfileStore[KaaConfig, KaaSharedSettings],
+) -> str | None:
     """向上传服务 POST 二进制并解析返回的 UUID。
 
     唯一的网络出口：遥测未启用/开发模式/触发节流时直接返回 None，
@@ -195,7 +227,7 @@ def _post_media(data: bytes, content_type: str) -> str | None:
     :return: 成功返回服务端分配的 UUID；门限拦截/超限/失败返回 None。
     """
     # 遥测未启用或开发模式下不产生任何网络请求。
-    if is_dev() or not is_enabled():
+    if is_dev() or not is_enabled(store):
         return None
     # 达到每分钟上传上限时静默跳过，避免触发 Worker 侧 429。
     if not _allow_upload():
@@ -225,7 +257,11 @@ def _post_media(data: bytes, content_type: str) -> str | None:
     return None
 
 
-def upload_screenshot(image_bgr) -> str | None:
+def upload_screenshot(
+    image_bgr,
+    *,
+    store: ProfileStore[KaaConfig, KaaSharedSettings],
+) -> str | None:
     """上传截图到图片上传服务，成功后返回分配的 UUID。
 
     :param image_bgr: OpenCV BGR 格式截图数组（cv2.imencode 可直接编码）。
@@ -244,14 +280,18 @@ def upload_screenshot(image_bgr) -> str | None:
             )
             data = cv2.imencode('.png', resized)[1].tobytes()
 
-        return _post_media(data, 'image/png')
+        return _post_media(data, 'image/png', store=store)
     except Exception:
         # 编码失败等一律降级，不影响 Sentry 上报主流程。
         logger.warning('Failed to encode screenshot.', exc_info=True)
     return None
 
 
-def upload_video_file(path: str) -> str | None:
+def upload_video_file(
+    path: str,
+    *,
+    store: ProfileStore[KaaConfig, KaaSharedSettings],
+) -> str | None:
     """上传崩溃录屏 MP4 到上传服务，成功后返回分配的 UUID。
 
     与截图共用 consent 门控（``upload_screenshot`` 开关）与每分钟节流；
@@ -276,4 +316,4 @@ def upload_video_file(path: str) -> str | None:
     except OSError:
         logger.warning('Failed to read crash video file: %s', path)
         return None
-    return _post_media(data, 'video/mp4')
+    return _post_media(data, 'video/mp4', store=store)

@@ -15,8 +15,19 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
 ROOT = Path(__file__).resolve().parents[3]
-QML_DIR = ROOT / "kaa" / "application" / "ui" / "qml"
 TEST_DIR = ROOT / "tests" / "kaa" / "ui_e2e"
+
+from kotonebot.app.ui.shell import QML_DIR as SHELL_QML_DIR  # noqa: E402
+"""外壳 QML 目录：KotonebotUi 模块的 import 根。"""
+
+QML_DIR = Path(SHELL_QML_DIR) / "KotonebotUi" / "Pages"
+"""外壳独占页面目录：About/Log/Preferences/Task。"""
+
+MODULE_DIR = Path(SHELL_QML_DIR) / "KotonebotUi"
+"""外壳 QML 模块根目录。"""
+
+APP_QML_DIR = ROOT / "kaa" / "application" / "ui" / "qml"
+"""应用自有 QML 目录：业务页面、分节、应用对话框。"""
 
 JsonScalar: TypeAlias = str | int | float | bool | None
 JsonValue: TypeAlias = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
@@ -324,12 +335,7 @@ class FakeUpdateController(QObject):
     def __init__(self) -> None:
         super().__init__()
         self.calls: list[Call] = []
-        self._changelog = "## Test\n- changelog"
         self._loading = False
-
-    @Property(str, constant=True)
-    def changelog(self) -> str:
-        return self._changelog
 
     @Slot()
     def loadVersionsAsync(self) -> None:
@@ -338,10 +344,6 @@ class FakeUpdateController(QObject):
     @Slot(str)
     def installVersion(self, v: str) -> None:
         self.calls.append(("installVersion", str(v)))
-
-    @Slot(result=str)
-    def changelogText(self) -> str:
-        return self._changelog
 
 
 
@@ -422,16 +424,12 @@ class FakeProduceController(QObject):
     def validateSolution(self, value: str) -> str:
         return "[]"
 
-    @Slot(result=str)
-    def idolCardsJson(self) -> str:
-        return "[]"
+    @Property('QVariantList', constant=True)
+    def idolCards(self) -> list:
+        return []
 
     @Slot(result=str)
     def produceActionsJson(self) -> str:
-        return "[]"
-
-    @Slot(result=str)
-    def cardDecksJson(self) -> str:
         return "[]"
 
     @Slot()
@@ -709,6 +707,8 @@ def qml_engine(qapp: QGuiApplication) -> Generator[QQmlApplicationEngine, None, 
 
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(QML_DIR))
+    engine.addImportPath(str(SHELL_QML_DIR))
+    engine.addImportPath(str(APP_QML_DIR))
     _install_production_context(engine)
     _retain_test_components(engine)
     yield engine
@@ -798,7 +798,30 @@ def load_qml(
     properties: dict[str, object] | None = None,
     context: dict[str, object] | None = None,
 ) -> QObject:
-    return load_path(engine, QML_DIR / filename, properties, context)
+    # 应用自有页面/组件仍在 kaa 目录；外壳独占页面位于模块内。
+    app_path = APP_QML_DIR / filename
+    if app_path.exists():
+        return load_path(engine, app_path, properties, context)
+    relative = _module_relative(filename)
+    return load_path(engine, MODULE_DIR / relative, properties, context)
+
+
+def _module_relative(filename: str) -> str:
+    """把旧版 QML 相对路径映射到模块内的真实路径。"""
+    parts = filename.replace("\\", "/").split("/")
+    head = parts[0].lower()
+    if head in ("pages", "dialogs"):
+        parts[0] = "Pages" if head == "pages" else "Dialogs"
+    elif head == "components":
+        parts[0] = "Components"
+        if len(parts) > 2 and parts[1].lower() in ("form", "controls"):
+            del parts[1]
+    joined = "/".join(parts)
+    if not (MODULE_DIR / joined).exists():
+        # 组件曾从 components/ 提到模块根的（FluentIcon、PageHeader 等），按文件名回落。
+        for candidate in MODULE_DIR.rglob(Path(joined).name):
+            return str(candidate.relative_to(MODULE_DIR)).replace("\\", "/")
+    return joined
 
 
 def load_test_qml(

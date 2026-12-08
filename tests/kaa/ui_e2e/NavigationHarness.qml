@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import "../../../kaa/application/ui/qml/components"
+import KotonebotUi 1.0
 
 Item {
     id: root

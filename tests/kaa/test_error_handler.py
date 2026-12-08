@@ -68,15 +68,15 @@ class TestCaptureSentryVideo(TestCase):
 
     def _run(self, ctx, consent=True):
         sentry = _FakeSentry()
+        if ctx is not None:
+            ctx.bot.store = SimpleNamespace(read_shared=lambda: _shared(consent))
         with patch('kaa.util.telemetry.use_sentry', return_value=sentry):
-            with patch('kaa.config.manager.read_shared',
-                       return_value=_shared(consent)):
-                with patch('kaa.util.telemetry_screenshot.upload_report_screenshot',
-                           return_value=None):
-                    with patch('kaa.util.telemetry_screenshot.upload_video_file',
-                               return_value='vid-1') as mock_upload:
-                        exc = RuntimeError('boom')
-                        _capture_sentry(exc, task_name='t', ctx=ctx)
+            with patch('kaa.util.telemetry_screenshot.upload_report_screenshot',
+                       return_value=None):
+                with patch('kaa.util.telemetry_screenshot.upload_video_file',
+                           return_value='vid-1') as mock_upload:
+                    exc = RuntimeError('boom')
+                    _capture_sentry(exc, task_name='t', ctx=ctx)
         return sentry, mock_upload, exc
 
     def _ctx_with(self, recorder):
@@ -89,7 +89,8 @@ class TestCaptureSentryVideo(TestCase):
         self.assertEqual(rec.dump_calls, 1)
         self.assertEqual(rec.wait_calls, [('/tmp/crash_test.mp4',
                                            _CRASH_VIDEO_WAIT_TIMEOUT)])
-        mock_upload.assert_called_once_with('/tmp/crash_test.mp4')
+        mock_upload.assert_called_once()
+        self.assertEqual(mock_upload.call_args.args[0], '/tmp/crash_test.mp4')
         self.assertEqual(sentry.scope.tags.get('video_id'), 'vid-1')
         self.assertIs(sentry.captured, exc)
 
@@ -127,16 +128,15 @@ class TestCaptureSentryVideo(TestCase):
         # 上传返回 None：无 tag，上报本身不受影响
         rec = _FakeRecorder()
         sentry = _FakeSentry()
+        ctx = self._ctx_with(rec)
+        ctx.bot.store = SimpleNamespace(read_shared=lambda: _shared(True))
         with patch('kaa.util.telemetry.use_sentry', return_value=sentry):
-            with patch('kaa.config.manager.read_shared',
-                       return_value=_shared(True)):
-                with patch('kaa.util.telemetry_screenshot.upload_report_screenshot',
+            with patch('kaa.util.telemetry_screenshot.upload_report_screenshot',
+                       return_value=None):
+                with patch('kaa.util.telemetry_screenshot.upload_video_file',
                            return_value=None):
-                    with patch('kaa.util.telemetry_screenshot.upload_video_file',
-                               return_value=None):
-                        exc = RuntimeError('boom')
-                        _capture_sentry(exc, task_name='t',
-                                        ctx=self._ctx_with(rec))
+                    exc = RuntimeError('boom')
+                    _capture_sentry(exc, task_name='t', ctx=ctx)
         self.assertNotIn('video_id', sentry.scope.tags)
         self.assertIs(sentry.captured, exc)
 

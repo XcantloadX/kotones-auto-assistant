@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import ".." as App
-import "./controls"
+import KotonebotUi 1.0 as App
+import KotonebotUi.Components 1.0
+import KotonebotUi 1.0
 
 // 偶像选择弹窗：搜索 + 分类列表 + 卡片网格。
 // 使用方式：

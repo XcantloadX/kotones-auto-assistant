@@ -17,6 +17,8 @@ from kaa.util.telemetry_screenshot import (
 if TYPE_CHECKING:
     from sentry_sdk.types import Event
 
+_STORE = MagicMock()
+
 
 def _log_event(message: str = 'boom', level: str = 'error', exception: bool = False,
                mechanism: str | None = None) -> 'Event':
@@ -46,7 +48,7 @@ class TestScreenshotBeforeSend(TestCase):
         device_mock.screenshot.return_value = object()
         with patch('kotonebot.device', device_mock):
             with patch('kaa.util.telemetry_screenshot.upload_screenshot') as mock_upload:
-                result = screenshot_before_send(event, {})
+                result = screenshot_before_send(event, {}, store=_STORE)
         return result, mock_upload
 
     @staticmethod
@@ -77,7 +79,7 @@ class TestScreenshotBeforeSend(TestCase):
         with patch('kotonebot.device', MagicMock()):
             with patch('kaa.util.telemetry_screenshot.upload_screenshot',
                        return_value='abc-123') as mock_upload:
-                result = screenshot_before_send(event, {})
+                result = screenshot_before_send(event, {}, store=_STORE)
         mock_upload.assert_called_once()
         self.assertEqual(self._tags(result)['screenshot_id'], '[now]abc-123')
 
@@ -101,7 +103,7 @@ class TestScreenshotBeforeSend(TestCase):
         with patch('kotonebot.device', MagicMock()):
             with patch('kaa.util.telemetry_screenshot.upload_screenshot',
                        return_value='abc-123') as mock_upload:
-                result = screenshot_before_send(event, {})
+                result = screenshot_before_send(event, {}, store=_STORE)
         mock_upload.assert_called_once()
         self.assertEqual(self._tags(result)['screenshot_id'], '[now]abc-123')
 
@@ -115,7 +117,7 @@ class TestScreenshotBeforeSend(TestCase):
                    return_value=stack_mock):
             with patch('kaa.util.telemetry_screenshot.upload_screenshot',
                        return_value='abc-123') as mock_upload:
-                result = screenshot_before_send(event, {})
+                result = screenshot_before_send(event, {}, store=_STORE)
         mock_upload.assert_called_once()
         self.assertIs(mock_upload.call_args.args[0], last_img)
         self.assertEqual(self._tags(result)['screenshot_id'], '[last]abc-123')
@@ -126,7 +128,7 @@ class TestScreenshotBeforeSend(TestCase):
         with patch('kotonebot.device', MagicMock()):
             with patch('kaa.util.telemetry_screenshot.upload_screenshot',
                        return_value=None):
-                result = screenshot_before_send(event, {})
+                result = screenshot_before_send(event, {}, store=_STORE)
         self.assertIs(result, event)
         self.assertNotIn('screenshot_id', self._tags(result))
 
@@ -143,7 +145,7 @@ class TestUploadReportScreenshot(TestCase):
                    return_value=stack_mock):
             with patch('kaa.util.telemetry_screenshot.upload_screenshot',
                        return_value='abc-123') as mock_upload:
-                self.assertEqual(upload_report_screenshot(), '[last]abc-123')
+                self.assertEqual(upload_report_screenshot(store=_STORE), '[last]abc-123')
         self.assertIs(mock_upload.call_args.args[0], last_img)
 
     def test_falls_back_to_fresh_screenshot(self):
@@ -156,7 +158,7 @@ class TestUploadReportScreenshot(TestCase):
             with patch('kotonebot.device', device_mock):
                 with patch('kaa.util.telemetry_screenshot.upload_screenshot',
                            return_value='abc-123') as mock_upload:
-                    self.assertEqual(upload_report_screenshot(), '[now]abc-123')
+                    self.assertEqual(upload_report_screenshot(store=_STORE), '[now]abc-123')
         self.assertIs(mock_upload.call_args.args[0], fresh_img)
 
     def test_upload_failure_returns_none(self):
@@ -166,7 +168,7 @@ class TestUploadReportScreenshot(TestCase):
             with patch('kotonebot.device', MagicMock()):
                 with patch('kaa.util.telemetry_screenshot.upload_screenshot',
                            return_value=None):
-                    self.assertIsNone(upload_report_screenshot())
+                    self.assertIsNone(upload_report_screenshot(store=_STORE))
 
 
 class TestUploadRateLimit(TestCase):
@@ -241,7 +243,7 @@ class TestUploadScreenshotPostMedia(TestCase):
         no_dev, enabled = _enabled()
         with no_dev, enabled, patch('requests.post', side_effect=_post):
             with tempfile.TemporaryFile():
-                self.assertEqual(upload_screenshot(raw), 'shot-1')
+                self.assertEqual(upload_screenshot(raw, store=_STORE), 'shot-1')
         self.assertEqual(posted['headers'], {'Content-Type': 'image/png'})
         self.assertTrue(posted['data'].startswith(b'\x89PNG'))
 
@@ -273,7 +275,7 @@ class TestUploadVideoFile(TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = self._write_mp4(Path(d))
             with no_dev, enabled, patch('requests.post', side_effect=_post):
-                self.assertEqual(upload_video_file(path), 'vid-1')
+                self.assertEqual(upload_video_file(path, store=_STORE), 'vid-1')
         self.assertEqual(posted['headers'], {'Content-Type': 'video/mp4'})
         self.assertEqual(posted['data'], b'\x00' * 64)
 
@@ -281,19 +283,19 @@ class TestUploadVideoFile(TestCase):
         with patch('kaa.util.telemetry_screenshot.is_dev', return_value=False):
             with patch('kaa.util.telemetry_screenshot.is_enabled', return_value=False):
                 with patch('requests.post') as mock_post:
-                    self.assertIsNone(upload_video_file('/nonexistent.mp4'))
+                    self.assertIsNone(upload_video_file('/nonexistent.mp4', store=_STORE))
         mock_post.assert_not_called()
 
     def test_dev_mode_returns_none_without_request(self):
         with patch('kaa.util.telemetry_screenshot.is_dev', return_value=True):
             with patch('requests.post') as mock_post:
-                self.assertIsNone(upload_video_file('/nonexistent.mp4'))
+                self.assertIsNone(upload_video_file('/nonexistent.mp4', store=_STORE))
         mock_post.assert_not_called()
 
     def test_missing_file_returns_none(self):
         no_dev, enabled = _enabled()
         with no_dev, enabled, patch('requests.post') as mock_post:
-            self.assertIsNone(upload_video_file('/nonexistent-crash.mp4'))
+            self.assertIsNone(upload_video_file('/nonexistent-crash.mp4', store=_STORE))
         mock_post.assert_not_called()
 
     def test_oversize_file_skipped_before_request(self):
@@ -302,7 +304,7 @@ class TestUploadVideoFile(TestCase):
         with no_dev, enabled:
             with patch('os.path.getsize', return_value=4 * 1024 * 1024):
                 with patch('requests.post') as mock_post:
-                    self.assertIsNone(upload_video_file('/fake.mp4'))
+                    self.assertIsNone(upload_video_file('/fake.mp4', store=_STORE))
         mock_post.assert_not_called()
 
     def test_rejected_413_returns_none(self):
@@ -314,7 +316,7 @@ class TestUploadVideoFile(TestCase):
             path = self._write_mp4(Path(d))
             with no_dev, enabled:
                 with patch('requests.post', return_value=_FakeResponse(413)):
-                    self.assertIsNone(upload_video_file(path))
+                    self.assertIsNone(upload_video_file(path, store=_STORE))
 
     def test_rate_limited_returns_none(self):
         import tempfile
@@ -327,5 +329,5 @@ class TestUploadVideoFile(TestCase):
                 with patch('requests.post') as mock_post:
                     for _ in range(5):
                         self.assertTrue(_allow_upload())
-                    self.assertIsNone(upload_video_file(path))
+                    self.assertIsNone(upload_video_file(path, store=_STORE))
         mock_post.assert_not_called()

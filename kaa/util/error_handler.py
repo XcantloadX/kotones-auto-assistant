@@ -10,6 +10,10 @@ from kotonebot.errors import UserFriendlyError, StopCurrentTask, UnscalableResol
 from kotonebot.interop.window.model import WindowQueryError
 
 if TYPE_CHECKING:
+    from kotonebot.app.profile import ProfileStore
+
+    from kaa.config.schema import KaaConfig
+    from kaa.config.shared import KaaSharedSettings
     from kaa.util.screen_recorder import ScreenRecorder
 
 logger = logging.getLogger(__name__)
@@ -36,6 +40,19 @@ def _crash_recorder(ctx: Any | None) -> 'ScreenRecorder | None':
     except AttributeError:
         return None
     return recorder
+
+
+def _store_of(ctx: Any | None) -> 'ProfileStore[KaaConfig, KaaSharedSettings] | None':
+    """取 ctx.bot 归属的配置 store。
+
+    全局兜底路径没有 ctx，此时跳过依赖配置的上报增强项。
+    """
+    try:
+        if ctx is None:
+            return None
+        return ctx.bot.store
+    except AttributeError:
+        return None
 
 
 def _show_bridge(message: str, buttons: list[tuple[int, str]], on_click) -> None:
@@ -78,9 +95,9 @@ def _capture_sentry(exc: BaseException, *, task_name: str | None,
             except Exception:
                 logger.warning("Failed to attach config to Sentry report.", exc_info=True)
             try:
-                from kaa.config import manager as config_manager
-                shared = config_manager.read_shared()
-                scope.set_extra("shared_config", shared.model_dump_json())
+                store = _store_of(ctx)
+                if store is not None:
+                    scope.set_extra("shared_config", store.read_shared().model_dump_json())
             except Exception:
                 logger.warning("Failed to attach shared config to Sentry report.", exc_info=True)
             # 启动崩溃录屏转码
@@ -94,21 +111,21 @@ def _capture_sentry(exc: BaseException, *, task_name: str | None,
                 except Exception:
                     logger.warning("Failed to dump crash video.", exc_info=True)
             try:
-                from kaa.config import manager as config_manager
-                if config_manager.read_shared().telemetry.upload_screenshot is True:
+                store = _store_of(ctx)
+                if store is not None and store.read_shared().telemetry.upload_screenshot is True:
                     from kaa.util.telemetry_screenshot import upload_report_screenshot
-                    sid = upload_report_screenshot()
+                    sid = upload_report_screenshot(store=store)
                     if sid:
                         scope.set_tag("screenshot_id", sid)
             except Exception:
                 logger.warning("Failed to upload screenshot to Sentry report.", exc_info=True)
             try:
-                from kaa.config import manager as config_manager
-                if video_path is not None and recorder is not None \
-                        and config_manager.read_shared().telemetry.upload_screenshot is True:
+                store = _store_of(ctx)
+                if video_path is not None and recorder is not None and store is not None \
+                        and store.read_shared().telemetry.upload_screenshot is True:
                     if recorder.wait_for_video(video_path, timeout=_CRASH_VIDEO_WAIT_TIMEOUT):
                         from kaa.util.telemetry_screenshot import upload_video_file
-                        vid = upload_video_file(video_path)
+                        vid = upload_video_file(video_path, store=store)
                         if vid:
                             scope.set_tag("video_id", vid)
                     else:

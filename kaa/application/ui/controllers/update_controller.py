@@ -65,15 +65,3 @@ class UpdateController(QObject):
         except Exception as exc:
             logger.exception("Failed to install version: %s", version)
             self.operationFailed.emit(f"安装失败：{exc}")
-
-    # ── 更新日志 ─────────────────────────────────────────
-
-    @Slot(result=str)
-    def changelogText(self) -> str:
-        """返回完整更新日志文本。"""
-        try:
-            from kaa.metadata import CHANGELOG
-            return CHANGELOG
-        except Exception:
-            logger.exception("Failed to load changelog")
-            return ""

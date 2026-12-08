@@ -14,7 +14,12 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .migration import MigrationChain, MigrationContext, MigrationMessage, MigrationStep, add_deferred_messages
+from kotonebot.app.profile import (
+    MigrationChain,
+    MigrationContext,
+    MigrationMessage,
+    MigrationStep,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +56,7 @@ class ProfileV1ToV2(MigrationStep):
     """将 produce.idols 从字符串列表转换为 PIdol 整数枚举。"""
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        _, data = _read_config(ctx.config_dir)
+        _, data = _read_config(ctx.root)
         return data is not None and data.get('version', 1) < 2
 
     def apply(self, ctx: MigrationContext) -> None:
@@ -139,7 +144,7 @@ class ProfileV1ToV2(MigrationStep):
                 case ["藤田ことね", "学園生活"]: return PIdol.藤田ことね_学園生活
                 case _: return None
 
-        path, data = _read_config(ctx.config_dir)
+        path, data = _read_config(ctx.root)
         if data is None or path is None or data.get('version', 1) >= 2:
             return
 
@@ -192,7 +197,7 @@ class ProfileV2ToV3(MigrationStep):
     """将 produce.idols 从 PIdol 整数枚举转换为 skin_id 字符串。"""
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        _, data = _read_config(ctx.config_dir)
+        _, data = _read_config(ctx.root)
         return data is not None and data.get('version', 1) < 3
 
     def apply(self, ctx: MigrationContext) -> None:
@@ -279,7 +284,7 @@ class ProfileV2ToV3(MigrationStep):
             PIdol.藤田ことね_学園生活: "i_card-skin-fktn-1-000",
         }
 
-        path, data = _read_config(ctx.config_dir)
+        path, data = _read_config(ctx.root)
         if data is None or path is None or data.get('version', 1) >= 3:
             return
 
@@ -334,11 +339,11 @@ class ProfileV3ToV4(MigrationStep):
     """修正错误的游戏包名 com.bandinamcoent → com.bandainamcoent。"""
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        _, data = _read_config(ctx.config_dir)
+        _, data = _read_config(ctx.root)
         return data is not None and data.get('version', 1) < 4
 
     def apply(self, ctx: MigrationContext) -> None:
-        path, data = _read_config(ctx.config_dir)
+        path, data = _read_config(ctx.root)
         if data is None or path is None or data.get('version', 1) >= 4:
             return
 
@@ -370,11 +375,11 @@ class ProfileV4ToV5(MigrationStep):
     """当截图方式为 windows/remote_windows 时，将 backend.type 设为 'dmm'。"""
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        _, data = _read_config(ctx.config_dir)
+        _, data = _read_config(ctx.root)
         return data is not None and data.get('version', 1) < 5
 
     def apply(self, ctx: MigrationContext) -> None:
-        path, data = _read_config(ctx.config_dir)
+        path, data = _read_config(ctx.root)
         if data is None or path is None or data.get('version', 1) >= 5:
             return
 
@@ -408,15 +413,15 @@ class ProfileV5ToV6(MigrationStep):
     """将 ProduceConfig 中的培育参数迁移到 ProduceSolution 独立文件。"""
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        _, data = _read_config(ctx.config_dir)
+        _, data = _read_config(ctx.root)
         return data is not None and data.get('version', 1) < 6
 
     def apply(self, ctx: MigrationContext) -> None:
-        path, data = _read_config(ctx.config_dir)
+        path, data = _read_config(ctx.root)
         if data is None or path is None or data.get('version', 1) >= 6:
             return
 
-        solutions_dir = ctx.config_dir / 'produce'
+        solutions_dir = ctx.root / 'produce'
         solutions_dir.mkdir(parents=True, exist_ok=True)
 
         migrated: list[str] = []
@@ -496,11 +501,11 @@ class ProfileV6ToV7(MigrationStep):
     """将已废弃的 adb_raw 截图方式替换为 adb。"""
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        _, data = _read_config(ctx.config_dir)
+        _, data = _read_config(ctx.root)
         return data is not None and data.get('version', 1) < 7
 
     def apply(self, ctx: MigrationContext) -> None:
-        path, data = _read_config(ctx.config_dir)
+        path, data = _read_config(ctx.root)
         if data is None or path is None or data.get('version', 1) >= 7:
             return
 
@@ -541,10 +546,10 @@ class ProfileV7ToV8(MigrationStep):
     """
 
     def _find_legacy_path(self, ctx: MigrationContext) -> Path | None:
-        conf_path = ctx.config_dir / 'config.json'
+        conf_path = ctx.root / 'config.json'
         if conf_path.exists():
             return conf_path
-        root_path = ctx.config_dir.parent / 'config.json'
+        root_path = ctx.root.parent / 'config.json'
         if root_path.exists():
             return root_path
         return None
@@ -555,8 +560,8 @@ class ProfileV7ToV8(MigrationStep):
     def apply(self, ctx: MigrationContext) -> None:
         path = self._find_legacy_path(ctx)
         assert path is not None
-        ctx.config_dir.mkdir(parents=True, exist_ok=True)
-        profiles_dir = ctx.config_dir / 'profiles'
+        ctx.root.mkdir(parents=True, exist_ok=True)
+        profiles_dir = ctx.root / 'profiles'
         profiles_dir.mkdir(parents=True, exist_ok=True)
         data = json.loads(path.read_text(encoding='utf-8'))
         user_configs: list[dict] = data.get('user_configs', [])
@@ -566,7 +571,7 @@ class ProfileV7ToV8(MigrationStep):
         if user_configs:
             misc_data = (user_configs[0].get('options') or {}).get('misc', {})
 
-        shared_file = ctx.config_dir / '_shared.json'
+        shared_file = ctx.root / '_shared.json'
         if not shared_file.exists():
             shared_data = {
                 'version': 1,
@@ -611,10 +616,10 @@ class ProfileV7ToV8(MigrationStep):
                 )
 
         # 将原文件重命名为 .bak（若已存在则追加序号，避免 Windows 上 FileExistsError）
-        backup_path = ctx.config_dir / 'config.json.bak'
+        backup_path = ctx.root / 'config.json.bak'
         index = 1
         while backup_path.exists():
-            backup_path = ctx.config_dir / f'config.json.bak.{index}'
+            backup_path = ctx.root / f'config.json.bak.{index}'
             index += 1
         path.rename(backup_path)
 
@@ -634,13 +639,13 @@ class SharedV1ToV2(MigrationStep):
     """将 conf/telemetry 文件的值迁移到 _shared.json 的 telemetry.sentry 字段。"""
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        return (ctx.config_dir / 'telemetry').exists()
+        return (ctx.root / 'telemetry').exists()
 
     def apply(self, ctx: MigrationContext) -> None:
-        telemetry_file = ctx.config_dir / 'telemetry'
+        telemetry_file = ctx.root / 'telemetry'
         enabled = telemetry_file.read_text(encoding='utf-8').strip() != '0'
 
-        shared_file = ctx.config_dir / '_shared.json'
+        shared_file = ctx.root / '_shared.json'
         data = json.loads(shared_file.read_text(encoding='utf-8')) if shared_file.exists() else {}
         data.setdefault('telemetry', {})['sentry'] = enabled
         shared_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -671,7 +676,7 @@ class ProfileV8ToV9(MigrationStep):
     """
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return False
         for f in profiles_dir.glob('*.json'):
@@ -683,7 +688,7 @@ class ProfileV8ToV9(MigrationStep):
         return False
 
     def apply(self, ctx: MigrationContext) -> None:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return
         migrated: list[str] = []
@@ -789,7 +794,7 @@ class ProfileV9ToV10(MigrationStep):
     """
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return False
         for f in profiles_dir.glob('*.json'):
@@ -801,7 +806,7 @@ class ProfileV9ToV10(MigrationStep):
         return False
 
     def apply(self, ctx: MigrationContext) -> None:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return
         migrated: list[str] = []
@@ -843,7 +848,7 @@ class ProfileV10ToV11(MigrationStep):
     """
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return False
         for f in profiles_dir.glob('*.json'):
@@ -855,7 +860,7 @@ class ProfileV10ToV11(MigrationStep):
         return False
 
     def apply(self, ctx: MigrationContext) -> None:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return
         migrated: list[str] = []
@@ -909,7 +914,7 @@ class ProfileV11ToV12(MigrationStep):
     }
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        produce_dir = ctx.config_dir / 'produce'
+        produce_dir = ctx.root / 'produce'
         if not produce_dir.exists():
             return False
         for f in produce_dir.glob('*.json'):
@@ -923,7 +928,7 @@ class ProfileV11ToV12(MigrationStep):
         return False
 
     def apply(self, ctx: MigrationContext) -> None:
-        produce_dir = ctx.config_dir / 'produce'
+        produce_dir = ctx.root / 'produce'
         if not produce_dir.exists():
             return
         converted = 0
@@ -938,7 +943,7 @@ class ProfileV11ToV12(MigrationStep):
             except Exception:
                 continue
         # 同步更新所有 profile 版本号至最新
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if profiles_dir.exists():
             for f in profiles_dir.glob('*.json'):
                 try:
@@ -982,7 +987,7 @@ class ProfileV12ToV13(MigrationStep):
     }
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return False
         for f in profiles_dir.glob('*.json'):
@@ -995,7 +1000,7 @@ class ProfileV12ToV13(MigrationStep):
         return False
 
     def apply(self, ctx: MigrationContext) -> None:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return
         converted = 0
@@ -1035,7 +1040,7 @@ class ProfileV13ToV14(MigrationStep):
     自动切换到不依赖 AHK 的新实现 'windows_native'。"""
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return False
         for f in profiles_dir.glob('*.json'):
@@ -1053,7 +1058,7 @@ class ProfileV13ToV14(MigrationStep):
         return False
 
     def apply(self, ctx: MigrationContext) -> None:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return
         upgraded: list[str] = []
@@ -1113,7 +1118,7 @@ class ProfileV14ToV15(MigrationStep):
     """删除 tasks.produce.produce_engine 字段（旧版培育引擎已移除，新版为唯一引擎）。"""
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return False
         for f in profiles_dir.glob('*.json'):
@@ -1126,7 +1131,7 @@ class ProfileV14ToV15(MigrationStep):
         return False
 
     def apply(self, ctx: MigrationContext) -> None:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return
         cleaned = 0
@@ -1162,7 +1167,7 @@ class ProfileV15ToV16(MigrationStep):
     """
 
     def check_needed(self, ctx: MigrationContext) -> bool:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return False
         for f in profiles_dir.glob('*.json'):
@@ -1175,7 +1180,7 @@ class ProfileV15ToV16(MigrationStep):
         return False
 
     def apply(self, ctx: MigrationContext) -> None:
-        profiles_dir = ctx.config_dir / 'profiles'
+        profiles_dir = ctx.root / 'profiles'
         if not profiles_dir.exists():
             return
         cleaned = 0
@@ -1206,9 +1211,60 @@ class ProfileV15ToV16(MigrationStep):
             ))
 
 
-LATEST_VERSION: int = 16
+class SharedV2ToV3(MigrationStep):
+    """把 notify.push 从扁平字段迁移为判别式联合的 data 子对象。
 
-profile_migration_chain = MigrationChain(steps=[
+    旧结构：push.type / push.command / push.webhook_url
+    新结构：push.data.{type, command | webhook_url}
+    """
+
+    def check_needed(self, ctx: MigrationContext) -> bool:
+        shared_file = ctx.shared
+        if not shared_file.exists():
+            return False
+        try:
+            data = json.loads(shared_file.read_text(encoding='utf-8'))
+            return data.get('version', 1) < 3
+        except Exception:
+            return False
+
+    def apply(self, ctx: MigrationContext) -> None:
+        shared_file = ctx.shared
+        try:
+            data = json.loads(shared_file.read_text(encoding='utf-8'))
+            if data.get('version', 1) >= 3:
+                return
+
+            notify = data.get('notify') or {}
+            push = notify.get('push') or {}
+            if push:
+                push_type = push.pop('type', 'custom')
+                if push_type == 'discord':
+                    new_data = {'type': 'discord', 'webhook_url': push.pop('webhook_url', '')}
+                else:
+                    new_data = {'type': 'custom', 'command': push.pop('command', '')}
+                push.pop('command', None)
+                push.pop('webhook_url', None)
+                push['data'] = new_data
+                notify['push'] = push
+                data['notify'] = notify
+
+            data['version'] = 3
+            shared_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+            ctx.messages.append(MigrationMessage(
+                text="推送通知配置结构升级",
+                old_version='v2',
+                new_version='v3',
+            ))
+        except Exception as e:
+            ctx.messages.append(MigrationMessage(
+                text=f"迁移共享配置时出错: {e}",
+                level='warning',
+            ))
+            logger.exception("Error migrating shared config")
+
+
+migration_chain = MigrationChain(steps=[
     ProfileV1ToV2(),
     ProfileV2ToV3(),
     ProfileV3ToV4(),
@@ -1225,15 +1281,6 @@ profile_migration_chain = MigrationChain(steps=[
     ProfileV13ToV14(),
     ProfileV14ToV15(),
     ProfileV15ToV16(),
+    SharedV2ToV3(),
 ])
-
-
-def upgrade_config(config_dir: str | Path = 'conf') -> None:
-    """检查并升级配置到最新版本。
-
-    迁移消息通过延迟消息机制传递，GUI 启动后可通过 get_deferred_messages() 获取。
-    """
-    messages = profile_migration_chain.run(Path(config_dir))
-    if messages:
-        add_deferred_messages(messages)
-        logger.info("Config migration completed with %d message(s).", len(messages))
+"""配置迁移链，档案与共享偏好共用一个链。"""

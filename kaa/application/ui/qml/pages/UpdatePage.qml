@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import "../components"
-import "../components/controls"
+import KotonebotUi 1.0
+import KotonebotUi.Components 1.0
+
 
 // 更新页：版本检查 + 更新日志
 PageContainer {
@@ -180,25 +181,6 @@ PageContainer {
                         text: "安装新版本将重启应用"
                         color: palette.placeholderText
                         font.pixelSize: 11
-                    }
-                }
-            }
-
-            // ── 更新日志 ──────────────────────────────
-            GroupBox {
-                title: "更新日志"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-
-                TextArea {
-                    anchors.fill: parent
-                    readOnly: true
-                    wrapMode: TextArea.Wrap
-                    textFormat: TextEdit.MarkdownText
-                    text: updateCtrl ? updateCtrl.changelogText() : ""
-                    font.pixelSize: 13
-                    background: Rectangle {
-                        color: "transparent"
                     }
                 }
             }

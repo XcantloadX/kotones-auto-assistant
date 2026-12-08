@@ -6,7 +6,7 @@ from typing import Any, TYPE_CHECKING, TypeAlias, cast
 import json
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Property, Qt, Slot
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
@@ -24,13 +24,9 @@ if TYPE_CHECKING:
 class EditorController(ProduceController):
     """仅替换外部游戏数据列表，方案增删改查和校验均使用真实实现。"""
 
-    @Slot(result=str)
-    def idolCardsJson(self) -> str:
-        return "[]"
-
-    @Slot(result=str)
-    def cardDecksJson(self) -> str:
-        return '[{"name": "Test deck", "value": "test-deck"}]'
+    @Property('QVariantList', constant=True)
+    def idolCards(self) -> list:
+        return []
 
 
 Editor: TypeAlias = tuple[QQuickItem, EditorController, ProduceSolutionService, QQuickWindow, Path]
@@ -251,20 +247,6 @@ def test_navigation_waits_for_real_save_to_succeed(editor: Editor, qml_engine: Q
     assert navigation.property("actionCount") == 1
     assert not controller.isDirty()
     assert service.get_solution("First").name == "Edited"
-
-
-def test_automatic_deck_selection_round_trips(editor: Editor) -> None:
-    page, controller, service, window, _ = editor
-    form = by_property(page, "field", "card_deck_id")
-    combo = next(obj for obj in form.findChildren(QQuickItem) if obj.inherits("QQuickComboBox"))
-    assert combo.property("currentIndex") == 0
-    combo.forceActiveFocus()
-    QTest.keyClick(window, Qt.Key.Key_Down)
-    assert controller.isDirty()
-    assert controller.save()
-    assert service.get_solution("First").data.card_deck_id == "test-deck"
-    click(row(page, "Second"))
-    assert combo.property("currentIndex") == 0
 
 
 def test_copy_rename_failure_retains_unsaved_name(editor: Editor, monkeypatch: pytest.MonkeyPatch) -> None:

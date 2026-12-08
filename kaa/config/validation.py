@@ -1,43 +1,16 @@
 """配置业务规则校验的统一基础设施。
 
-提供结构化的 ``ConfigIssue`` 结果模型与聚合异常 ``ConfigValidationError``，
-以及 KaaConfig（Profile 设置页）的业务规则校验函数 ``validate_profile_config``。
+``ConfigIssue`` 由 kotonebot 提供，本模块只承载 KaaConfig（Profile 设置页）的
+业务规则校验函数 ``validate_profile_config``。
 
 与 Pydantic 的字段类型校验互补：这里只表达跨字段、跨选项的业务规则。
 校验结果以结构化列表返回，由服务层（UI / 运行时）决定如何展示与拦截。
 """
 
-from typing import Literal
-
-from pydantic import BaseModel, ConfigDict
+from kotonebot.app.profile import ConfigIssue
 
 from .base_config import TcpConnection
 from .schema import KaaConfig
-
-
-class ConfigIssue(BaseModel):
-    """配置校验结果条目。
-
-    与 Pydantic 的字段类型校验互补：这里只表达跨字段、跨选项的业务规则。
-    结果不直接抛出，而是以结构化列表返回，由服务层（UI / 运行时）决定如何展示与拦截。
-    """
-    model_config = ConfigDict(use_attribute_docstrings=True)
-
-    severity: Literal['error', 'warning'] = 'warning'
-    """严重程度：'error'（阻止保存/运行）或 'warning'（提示）。"""
-    field: str | None = None
-    """关联的字段 dot path（供 UI 定位），可为 None。"""
-    message: str = ''
-    """面向用户的提示文本。"""
-
-
-class ConfigValidationError(ValueError):
-    """配置业务规则校验失败（存在 error 级 ConfigIssue）。
-
-    聚合所有 error 级消息，供「不关心结构化结果、只需拦截」的调用方使用
-    （如 ConfigService.save() 的兜底校验）。
-    """
-    pass
 
 
 def validate_profile_config(config: KaaConfig) -> list[ConfigIssue]:

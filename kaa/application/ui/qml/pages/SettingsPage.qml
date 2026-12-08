@@ -1,7 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../components"
+import KotonebotUi 1.0
+import KotonebotUi.Components 1.0
 import "sections"
 
 PageContainer {

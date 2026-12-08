@@ -10,7 +10,10 @@ import logging
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from kaa.config import manager as config_manager
+from kotonebot.app.profile import ProfileStore
+
+from kaa.config.schema import KaaConfig
+from kaa.config.shared import KaaSharedSettings
 from kaa.util import telemetry
 
 logger = logging.getLogger(__name__)
@@ -29,16 +32,21 @@ class TelemetryConsentController(QObject):
     screenshotEnabledChanged = Signal()
     staticsEnabledChanged = Signal()
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        store: ProfileStore[KaaConfig, KaaSharedSettings],
+        parent: QObject | None = None,
+    ) -> None:
         super().__init__(parent)
-        telemetry_cfg = config_manager.read_shared().telemetry
+        self._store = store
+        telemetry_cfg = store.read_shared().telemetry
         self._sentry = telemetry_cfg.sentry is True
         self._screenshot = telemetry_cfg.upload_screenshot is True
         self._statics = telemetry_cfg.statics is True
-        self._consent_required = (
-            (telemetry_cfg.sentry is None
-             or telemetry_cfg.upload_screenshot is None
-             or telemetry_cfg.statics is None)
+        self._consent_required = not telemetry.is_dev() and (
+            telemetry_cfg.sentry is None
+            or telemetry_cfg.upload_screenshot is None
+            or telemetry_cfg.statics is None
         )
 
     def _get_sentry(self) -> bool:
@@ -68,7 +76,7 @@ class TelemetryConsentController(QObject):
         :param screenshot: True 允许错误上报时附带截图。
         :param statics: True 允许匿名收集统计数据。
         """
-        telemetry.set_consent(bool(sentry), bool(screenshot), bool(statics))
+        telemetry.set_consent(self._store, bool(sentry), bool(screenshot), bool(statics))
         self._sentry = bool(sentry)
         self._screenshot = bool(screenshot)
         self._statics = bool(statics)

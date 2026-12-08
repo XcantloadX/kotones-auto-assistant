@@ -53,14 +53,11 @@ def fake_paths(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def fake_shared(tmp_path, monkeypatch):
-    """将共享配置读写重定向到 tmp_path。"""
-    import kaa.config.manager as config_manager
+def fake_shared(tmp_path):
+    """构造指向 tmp_path 的真实配置 store。"""
+    from kaa.config.store import create_store
 
-    monkeypatch.setattr(config_manager, "conf_dir", str(tmp_path / "conf"))
-    monkeypatch.setattr(config_manager, "_shared", None)
-    yield config_manager
-    monkeypatch.setattr(config_manager, "_shared", None)
+    return create_store(tmp_path / "conf")
 
 
 def _make_sprite_dir(base: Path, category: str, names: list[str]) -> None:
@@ -186,7 +183,7 @@ def test_apply_staging_complete(fake_paths, fake_shared):
     _make_complete_staging(fake_paths)
 
     with patch("kaa.game_data.updater.clear_db_caches") as clear_mock:
-        result = updater.apply_pending()
+        result = updater.apply_pending(fake_shared)
 
     assert result is True
     # 活跃数据被替换为新版本
@@ -213,7 +210,7 @@ def test_apply_staging_incomplete(fake_paths, fake_shared):
     (fake_paths.cache / ".staging").mkdir(parents=True, exist_ok=True)
     (fake_paths.cache / ".staging" / "dummy").write_bytes(b"x")
 
-    result = updater.apply_pending()
+    result = updater.apply_pending(fake_shared)
 
     assert result is False
     assert not fake_paths.staging.exists()
@@ -224,7 +221,7 @@ def test_apply_staging_incomplete(fake_paths, fake_shared):
 
 def test_apply_staging_absent(fake_paths):
     """staging 不存在 → 返回 False。"""
-    result = updater.apply_pending()
+    result = updater.apply_pending(fake_shared)
     assert result is False
 
 
@@ -264,7 +261,7 @@ def test_download_to_staging_structure(fake_paths, fake_shared, fake_prebuild_mo
         raise AssertionError(f"unexpected url: {url}")
 
     with patch("kaa.game_data.updater._download", side_effect=fake_download):
-        updater.GameDataUpdater().download_to_staging(result)
+        updater.GameDataUpdater(fake_shared).download_to_staging(result)
 
     staging = fake_paths.staging
     # 目录结构
@@ -291,7 +288,7 @@ def test_download_to_staging_cancel(fake_paths, fake_shared, fake_prebuild_modul
 
     with patch("kaa.game_data.updater._download", side_effect=fake_download):
         with pytest.raises(GameDataUpdateCancelled):
-            updater.GameDataUpdater().download_to_staging(result)
+            updater.GameDataUpdater(fake_shared).download_to_staging(result)
 
     assert not (fake_paths.staging / ".complete").exists()
     assert fake_shared.read_shared().misc.game_data_pending_version is None
@@ -334,7 +331,7 @@ def test_check_and_update_unified(fake_paths, fake_shared, fake_prebuild_module,
 
     with patch("kaa.game_data.updater._download", side_effect=fake_download):
         with patch("kaa.game_data.updater.clear_db_caches") as clear_mock:
-            outcome = GameDataUpdater().check_and_update()
+            outcome = GameDataUpdater(fake_shared).check_and_update()
 
     assert outcome is UpdateOutcome.UPDATED
     # 活跃数据已被替换为新版本
@@ -360,7 +357,7 @@ def test_check_and_update_cancelled(fake_paths, fake_shared, fake_prebuild_modul
         raise GameDataUpdateCancelled()
 
     with patch("kaa.game_data.updater._download", side_effect=fake_download):
-        outcome = GameDataUpdater().check_and_update()
+        outcome = GameDataUpdater(fake_shared).check_and_update()
 
     assert outcome is UpdateOutcome.CANCELLED
     assert not fake_paths.staging.exists()
@@ -399,7 +396,7 @@ def test_check_only_version_match_db_mismatch(fake_paths, monkeypatch):
     monkeypatch.setattr(updater, "_download", lambda url, **kw: b"manifest")
     monkeypatch.setattr(updater, "parse_manifest", lambda data: manifest)
 
-    result = GameDataUpdater().check_only()
+    result = GameDataUpdater(fake_shared).check_only()
 
     assert result is not None
     assert result.needs_update is True
@@ -422,7 +419,7 @@ def test_check_only_version_match_db_ok(fake_paths, monkeypatch):
     monkeypatch.setattr(updater, "_download", lambda url, **kw: b"manifest")
     monkeypatch.setattr(updater, "parse_manifest", lambda data: manifest)
 
-    result = GameDataUpdater().check_only()
+    result = GameDataUpdater(fake_shared).check_only()
 
     assert result is not None
     assert result.needs_update is False
