@@ -987,9 +987,9 @@ requires-dist = [
     { name = "dataclass-wizard", marker = "extra == 'dev'" },
     { name = "fastapi", marker = "extra == 'dev'", specifier = "~=0.115" },
     { name = "jinja2", marker = "extra == 'dev'", specifier = "~=3.1" },
-    { name = "kotonebot", extras = ["android", "dev", "docs"], marker = "sys_platform == 'linux' and extra == 'all'" },
-    { name = "kotonebot", extras = ["android", "macos", "dev", "docs"], marker = "sys_platform == 'darwin' and extra == 'all'" },
-    { name = "kotonebot", extras = ["android", "windows", "dev", "docs"], marker = "sys_platform == 'win32' and extra == 'all'" },
+    { name = "kotonebot", extras = ["android", "gui", "dev", "docs"], marker = "sys_platform == 'linux' and extra == 'all'" },
+    { name = "kotonebot", extras = ["android", "gui", "macos", "dev", "docs"], marker = "sys_platform == 'darwin' and extra == 'all'" },
+    { name = "kotonebot", extras = ["android", "windows", "gui", "dev", "docs"], marker = "sys_platform == 'win32' and extra == 'all'" },
     { name = "ksaa-res", specifier = "==0.2" },
     { name = "litellm", marker = "extra == 'dev'", specifier = ">=1.60,<2.0" },
     { name = "maafw", specifier = ">=5.14.2" },
@@ -1007,6 +1007,7 @@ requires-dist = [
     { name = "pyobjc-framework-applicationservices", marker = "extra == 'macos'", specifier = ">=12.1" },
     { name = "pyobjc-framework-cocoa", marker = "extra == 'macos'", specifier = ">=12.1" },
     { name = "pyobjc-framework-quartz", marker = "extra == 'macos'", specifier = ">=12.1" },
+    { name = "pyside6", marker = "extra == 'gui'", specifier = ">=6.11,<6.12" },
     { name = "python-dotenv", specifier = ">=1.0,<2.0" },
     { name = "python-multipart", marker = "extra == 'dev'", specifier = "~=0.0" },
     { name = "pywin32", marker = "sys_platform == 'win32' and extra == 'windows'" },
@@ -1022,7 +1023,7 @@ requires-dist = [
     { name = "websockets", marker = "extra == 'dev'", specifier = "~=14.1" },
     { name = "win11toast", marker = "sys_platform == 'win32' and extra == 'windows'", specifier = ">=0.35" },
 ]
-provides-extras = ["android", "windows", "macos", "dev", "docs", "all"]
+provides-extras = ["android", "windows", "macos", "gui", "dev", "docs", "all"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1036,7 +1037,7 @@ dev = [
 
 [[package]]
 name = "ksaa"
-version = "2026.12.3"
+version = "2026.12.6"
 source = { editable = "." }
 dependencies = [
     { name = "adbutils" },
@@ -1113,7 +1114,7 @@ requires-dist = [
     { name = "psutil", specifier = "~=6.1" },
     { name = "pydantic", specifier = "~=2.10" },
     { name = "pydantic", specifier = ">=2.10,<3.0" },
-    { name = "pyside6", specifier = "~=6.7" },
+    { name = "pyside6", specifier = ">=6.11,<6.12" },
     { name = "python-dotenv", specifier = "~=1.0.1" },
     { name = "python-dotenv", specifier = ">=1.0,<2.0" },
     { name = "pywin32", marker = "sys_platform == 'win32'" },
