@@ -1,8 +1,8 @@
 """测试 GameDataUpdateController 的状态机与后台下载流程。
 
-该控制器模块自身只依赖 QtCore + kaa.util.progress，不触发 kotonebot，
-但父包 ``kaa.application.ui.controllers`` 会经 tab_manager 触发 kotonebot
-导入链，因此这里绕过父包直接加载目标模块。
+该模块自身只依赖 QtCore、kotonebot.app.profile 与 kaa.util.progress，但父包
+``kaa.application.ui.controllers`` 的 ``__init__`` 会连带导入任务链相关的重型
+控制器，因此这里按文件路径直接加载目标模块，避开父包。
 """
 import importlib.util
 import sys

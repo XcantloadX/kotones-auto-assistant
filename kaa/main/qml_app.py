@@ -10,7 +10,6 @@ import signal
 import sys
 import threading
 from importlib.metadata import version as pkg_version, PackageNotFoundError
-from typing import cast
 from pathlib import Path
 from PySide6.QtCore import Qt, QObject, Property, Signal, Slot
 from kaa.application.core.hotkeys import HotkeyManager

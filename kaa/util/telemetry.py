@@ -23,13 +23,6 @@ def is_enabled(store: 'ProfileStore[KaaConfig, KaaSharedSettings]') -> bool:
     return bool(store.read_shared().telemetry.sentry)
 
 
-def set_enabled(store: 'ProfileStore[KaaConfig, KaaSharedSettings]', value: bool) -> None:
-    """持久化匿名上报总开关的启用状态到 _shared.json。"""
-    shared = store.read_shared()
-    shared.telemetry.sentry = value
-    store.write_shared(shared)
-
-
 def setup(store: 'ProfileStore[KaaConfig, KaaSharedSettings]') -> None:
     # 开发环境（源码/调试解释器）下不初始化遥测，也不弹窗询问。
     if is_dev():

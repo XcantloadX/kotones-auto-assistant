@@ -27,20 +27,13 @@ def _store(shared):
 
 
 class TestTelemetryStateHelpers(TestCase):
-    """验证 is_enabled / set_enabled 的判定与落盘。"""
+    """验证 is_enabled 的判定。"""
 
     def test_is_enabled_true(self):
         self.assertTrue(telemetry.is_enabled(_store(_shared(True))))
 
     def test_is_enabled_false(self):
         self.assertFalse(telemetry.is_enabled(_store(_shared(False))))
-
-    def test_set_enabled_persists_sentry(self):
-        shared = _shared(None)
-        store = _store(shared)
-        telemetry.set_enabled(store, True)
-        self.assertTrue(shared.telemetry.sentry)
-        store.write_shared.assert_called_once_with(shared)
 
 
 class TestTelemetrySetup(TestCase):

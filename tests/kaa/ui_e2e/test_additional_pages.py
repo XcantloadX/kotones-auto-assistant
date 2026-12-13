@@ -10,7 +10,6 @@ from kaa.application.ui.shell.manifest import build_manifest
 from kaa.config.store import create_store
 from kotonebot.app.ui import Shell
 from .conftest import (
-    FakeDialog,
     FakeLogBridge,
     FakeProduceController,
     FakeUpdateController,
