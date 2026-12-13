@@ -424,7 +424,7 @@ class Kaa:
         """把 kaa 特有的 Sentry、UI 事件与结束动作映射为只读观察者。"""
         def _on_thread_start() -> None:
             from kaa.kaa_context import init as kaa_init
-            kaa_init(config, profile_name)
+            kaa_init(config, profile_name, self._store)
 
         def _on_context_ready() -> None:
             # 此时 runner 已调用 init_context()，可以安全写入全局 vars。
