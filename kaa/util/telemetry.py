@@ -262,7 +262,14 @@ class _DummySentry:
         pass
 
 def use_sentry():
-    if not is_enabled() or is_dev():
+    if is_dev():
+        return _DummySentry()
+    try:
+        from kaa.kaa_context import store as get_store  # noqa: PLC0415
+        if not is_enabled(get_store()):
+            return _DummySentry()
+    except Exception:
+        logger.debug('Telemetry state unavailable, treated as disabled.', exc_info=True)
         return _DummySentry()
     import sentry_sdk
     return sentry_sdk
