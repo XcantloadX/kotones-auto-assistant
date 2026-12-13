@@ -22,6 +22,9 @@ TEST_DIR = ROOT / "tests" / "kaa" / "ui_e2e"
 from kotonebot.app.ui.shell import QML_DIR as SHELL_QML_DIR  # noqa: E402
 """外壳 QML 目录：KotonebotUi 模块的 import 根。"""
 
+from kotonebot.app.ui.contracts.text import TextResolver  # noqa: E402
+from kotonebot.app.ui.i18n import DEFAULTS  # noqa: E402
+
 QML_DIR = Path(SHELL_QML_DIR) / "KotonebotUi" / "Pages"
 """外壳独占页面目录：About/Log/Preferences/Task。"""
 
@@ -338,6 +341,7 @@ class FakeShell(QObject):
     appName = Property(str, lambda s: "琴音小助手", constant=True)
     version = Property(str, lambda s: "test", constant=True)
     iconPath = Property(str, lambda s: "", constant=True)
+    aboutSubtitle = Property(str, lambda s: "", constant=True)
     aboutLinksJson = Property(
         str,
         lambda s: json.dumps(
@@ -575,6 +579,76 @@ class FakeRunController(QObject):
         self.calls.append(("setTaskEnabled", str(p), bool(v)))
 
 
+class FakeTextBridge(QObject):
+    """外壳文案桥的替身：与生产一致，用 TextResolver + 外壳默认表取词。"""
+
+    languageChanged = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._resolver = TextResolver(DEFAULTS)
+
+    language = Property(str, lambda s: s._resolver.language, notify=languageChanged)
+
+    @Slot(str)
+    def setLanguage(self, language: str) -> None:
+        if self._resolver.language == language:
+            return
+        self._resolver.set_language(language)
+        self.languageChanged.emit()
+
+    @Slot(str, result=str)
+    def t(self, key: str) -> str:
+        return self._resolver.resolve(key)
+
+    @Slot(str, dict, result=str)
+    def tf(self, key: str, params: dict) -> str:
+        return self._resolver.resolve(key, **params)
+
+
+class FakeTaskController(QObject):
+    """外壳任务控制器的替身：清单任务视图源 + 启动策略分发。"""
+
+    tasksChanged = Signal()
+    configureRequested = Signal(str, str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: list[dict[str, JsonValue]] = [
+            {
+                "id": "task_a",
+                "name": "任务A",
+                "description": "",
+                "kind": "direct",
+                "toggleable": False,
+                "enabled": False,
+            },
+            {
+                "id": "task_b",
+                "name": "任务B",
+                "description": "",
+                "kind": "direct",
+                "toggleable": False,
+                "enabled": False,
+            },
+        ]
+        self.calls: list[Call] = []
+
+    tasksJson = Property(list, lambda s: s.items, notify=tasksChanged)
+
+    @Slot(str)
+    def launch(self, task_id: str) -> None:
+        self.calls.append(("launch", str(task_id)))
+
+    @Slot(str, bool)
+    def setEnabled(self, task_id: str, enabled: bool) -> None:
+        self.calls.append(("setEnabled", str(task_id), bool(enabled)))
+
+    @Slot()
+    def commitConfigure(self) -> None:
+        self.calls.append(("commitConfigure",))
+
+
 @pytest.fixture(scope="session")
 def qapp():
     app = QGuiApplication.instance() or QGuiApplication([])
@@ -721,6 +795,8 @@ def _install_production_context(engine: QQmlApplicationEngine) -> None:
     game_data = FakeGameDataController()
     objects = {
         "Shell": FakeShell(game_data),
+        "TextBridge": FakeTextBridge(),
+        "Tasks": FakeTaskController(),
         "splash": _FakeSplash(),
         "errorDialog": _FakeErrorDialog(),
         "TabManager": FakeTabManager(),
@@ -800,6 +876,11 @@ def _retain_test_objects(engine: QQmlApplicationEngine, objects: Mapping[str, ob
 def _retain_test_components(engine: QQmlApplicationEngine) -> None:
     _state(engine).components = []
     _state(engine).roots = []
+
+
+def context_object(engine: QQmlApplicationEngine, name: str) -> object:
+    """取测试引擎上注册的全局替身，便于用例断言其调用记录。"""
+    return _state(engine).context_objects.get(name)
 
 
 def load_path(
