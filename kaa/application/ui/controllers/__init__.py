@@ -2,8 +2,6 @@
 
 对标 IAA 的 iaa/application/qt/controllers/。
 """
-from .tab_manager import TabManager
-from .profile_store_backend import ProfileStoreBackend
 from .run_controller import RunController
 from .settings_controller import SettingsController
 from .progress_bridge import ProgressBridge
@@ -14,20 +12,16 @@ from .feedback_controller import FeedbackController
 from .app_theme_controller import AppThemeController
 from .notice_backend import NoticeBackend
 from .preferences_controller import PreferencesController
-from .telemetry_consent_controller import TelemetryConsentController
 
 __all__ = [
-    "TabManager",
-    "ProfileStoreBackend",
-    "RunController",
-    "SettingsController",
-    "ProgressBridge",
-    "LogBridge",
-    "ProduceController",
-    "UpdateController",
-    "FeedbackController",
     "AppThemeController",
+    "FeedbackController",
+    "LogBridge",
     "NoticeBackend",
     "PreferencesController",
-    "TelemetryConsentController",
+    "ProduceController",
+    "ProgressBridge",
+    "RunController",
+    "SettingsController",
+    "UpdateController",
 ]

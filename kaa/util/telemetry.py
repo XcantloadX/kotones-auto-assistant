@@ -23,34 +23,10 @@ def is_enabled(store: 'ProfileStore[KaaConfig, KaaSharedSettings]') -> bool:
     return bool(store.read_shared().telemetry.sentry)
 
 
-def is_pending(store: 'ProfileStore[KaaConfig, KaaSharedSettings]') -> bool:
-    """是否尚有未设置的匿名上报配置项（总开关 sentry、截图上传 upload_screenshot 或统计数据收集 statics 为 None）。"""
-    telemetry_cfg = store.read_shared().telemetry
-    return (
-        telemetry_cfg.sentry is None
-        or telemetry_cfg.upload_screenshot is None
-        or telemetry_cfg.statics is None
-    )
-
-
 def set_enabled(store: 'ProfileStore[KaaConfig, KaaSharedSettings]', value: bool) -> None:
     """持久化匿名上报总开关的启用状态到 _shared.json。"""
     shared = store.read_shared()
     shared.telemetry.sentry = value
-    store.write_shared(shared)
-
-
-def set_consent(
-    store: 'ProfileStore[KaaConfig, KaaSharedSettings]',
-    sentry: bool,
-    upload_screenshot: bool,
-    statics: bool,
-) -> None:
-    """同时持久化匿名上报总开关、截图上传开关与统计数据收集开关到 _shared.json。"""
-    shared = store.read_shared()
-    shared.telemetry.sentry = bool(sentry)
-    shared.telemetry.upload_screenshot = bool(upload_screenshot)
-    shared.telemetry.statics = bool(statics)
     store.write_shared(shared)
 
 
@@ -67,8 +43,8 @@ def setup(store: 'ProfileStore[KaaConfig, KaaSharedSettings]') -> None:
 
     shared = store.read_shared()
 
-    # 未启用（False）或尚未征得同意（None）时不初始化遥测。首次启动由 GUI 通过
-    # TelemetryConsentController 弹窗询问，写入后下次启动生效。
+    # 未启用（False）或尚未征得同意（None）时不初始化遥测。首次启动由外壳弹窗
+    # 询问，写入后下次启动生效。
     if not shared.telemetry.sentry:
         logger.info('Telemetry disabled or pending consent.')
         return

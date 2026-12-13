@@ -64,6 +64,8 @@ APP_PATHS = [
     "pages/sections/EmulatorSection.qml",
     "pages/sections/MiscSection.qml",
     "pages/sections/ProduceSection.qml",
+    "pages/sections/UpdatePrefsSection.qml",
+    "pages/sections/GameDataPrefsSection.qml",
 ]
 
 

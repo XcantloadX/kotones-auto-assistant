@@ -14,14 +14,9 @@ from typing import cast
 from pathlib import Path
 from PySide6.QtCore import Qt, QObject, Property, Signal, Slot
 from kaa.application.core.hotkeys import HotkeyManager
-from kaa.application.ui.controllers import (
-    ProfileStoreBackend,
-    AppThemeController,
-)
+from kaa.application.ui.controllers import AppThemeController
 from kaa.application.ui.controllers.schedule_controller import ScheduleController
 from kaa.application.ui.controllers.game_data_controller import GameDataUpdateController
-from kaa.application.ui.controllers.preferences_controller import PreferencesController
-from kaa.application.ui.controllers.telemetry_consent_controller import TelemetryConsentController
 from kaa.application.ui.controllers.notice_backend import NoticeBackend
 from kaa.config.store import create_store
 from kaa.util.progress import ProgressAggregator
@@ -373,7 +368,7 @@ def _active_run(tabs):
     :param tabs: 外壳的 tab 注册表。
     :returns: 运行控制器，无激活 tab 时为 None。
     """
-    index = tabs.activeTabIndex
+    index = tabs.activeIndex
     if index is None or index < 0:
         return None
     return tabs.runCtrlAt(index)
@@ -426,7 +421,7 @@ def build_shell(store):
     from kaa.application.ui.shell.manifest import build_manifest
 
     extras: dict[str, object] = {}
-    shell = Shell(build_manifest(store, extra_contexts=extras))
+    shell = Shell(build_manifest(store, extra_contexts=extras, version=_APP_VERSION))
     tabs = shell.tabs
 
     notice = NoticeBackend()
@@ -441,9 +436,6 @@ def build_shell(store):
 
     extras.update({
         'GameDataCtrl': game_data_ctrl,
-        'TelemetryConsentController': TelemetryConsentController(store),
-        'PreferencesController': PreferencesController(store),
-        'ProfileStore': ProfileStoreBackend(tabs, store),
         'splash': bridge,
         'AppThemeController': AppThemeController(store),
         'ScheduleController': ScheduleController(store),

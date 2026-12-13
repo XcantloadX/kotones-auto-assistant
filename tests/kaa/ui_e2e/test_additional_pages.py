@@ -1,27 +1,52 @@
 from __future__ import annotations
 import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import cast
 from PySide6.QtTest import QTest
 from PySide6.QtQml import QQmlApplicationEngine
+from kaa.application.ui.controllers.game_data_controller import GameDataUpdateController
+from kaa.application.ui.shell.manifest import build_manifest
+from kaa.config.store import create_store
+from kotonebot.app.ui import Shell
 from .conftest import (
     FakeDialog,
     FakeLogBridge,
     FakeProduceController,
     FakeUpdateController,
     FakeTabManager,
+    SHELL_QML_DIR,
     click,
+    collect_item_texts,
     find_text,
+    load_path,
     load_qml,
     qml_variant,
 )
 
 
-def test_about_page_shows_identity_and_versions(qml_engine: QQmlApplicationEngine) -> None:
-    page = load_qml(qml_engine, "pages/AboutPage.qml")
-    assert find_text(page, "琴音小助手 kaa")
-    assert find_text(page, "版本 test")
-    assert find_text(page, "游戏数据 test-data")
+def test_about_page_shows_identity_and_versions(
+    tmp_path: Path, qml_engine: QQmlApplicationEngine
+) -> None:
+    store = create_store(tmp_path)
+    manifest = build_manifest(store, version="test-version")
+    game_data = GameDataUpdateController(store)
+    manifest.extra_contexts["GameDataCtrl"] = game_data
+    shell = Shell(manifest)
+    for name, value in shell.contexts().items():
+        qml_engine.rootContext().setContextProperty(name, value)
+
+    about_qml = Path(SHELL_QML_DIR) / "KotonebotUi" / "Pages" / "AboutPage.qml"
+    page = load_path(qml_engine, about_qml)
+    QTest.qWait(100)
+
+    texts = collect_item_texts(page)
+    assert "关于" in texts
+    assert "琴音小助手" in texts
+    assert "版本 test-version" in texts
+    assert any(text.startswith("游戏数据 ") for text in texts)
+    for label in ("GitHub", "Bilibili", "教程文档", "QQ 群"):
+        assert label in texts
 
 
 def test_log_page_buffers_and_flushes_lines(qml_engine: QQmlApplicationEngine) -> None:

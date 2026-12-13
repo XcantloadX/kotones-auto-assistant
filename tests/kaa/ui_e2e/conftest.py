@@ -8,6 +8,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
+
 from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, Qt, QMetaObject
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent, QQmlEngine, qmlRegisterSingletonType
@@ -143,8 +145,8 @@ class FakeTabManager(QObject):
         self.calls.append(("openTab", str(n)))
 
     @Slot(int)
-    def setActiveTab(self, i: int) -> None:
-        self.calls.append(("setActiveTab", int(i)))
+    def activateTab(self, i: int) -> None:
+        self.calls.append(("activateTab", int(i)))
 
     @Slot(str)
     def createProfile(self, n: str) -> None:
@@ -324,6 +326,45 @@ class FakeGameDataController(QObject):
     @Slot()
     def cancelUpdate(self) -> None:
         self.calls.append("cancelUpdate")
+
+
+class FakeShell(QObject):
+    """外壳 Shell 全局对象的替身：清单驱动后的品牌 / 版本 / 链接 / 信息行投影。"""
+
+    def __init__(self, game_data: FakeGameDataController) -> None:
+        super().__init__()
+        self._game_data = game_data
+
+    appName = Property(str, lambda s: "琴音小助手", constant=True)
+    version = Property(str, lambda s: "test", constant=True)
+    iconPath = Property(str, lambda s: "", constant=True)
+    aboutLinksJson = Property(
+        str,
+        lambda s: json.dumps(
+            [
+                {"label": "GitHub", "href": "https://github.com/XcantloadX/kotones-auto-assistant"},
+                {"label": "Bilibili", "href": "https://space.bilibili.com/3546853903698457"},
+                {"label": "教程文档", "href": "https://www.kdocs.cn/l/cetCY8mGKHLj"},
+                {"label": "QQ 群", "href": "https://qm.qq.com/q/OI0C3rMmAs"},
+            ],
+            ensure_ascii=False,
+        ),
+        constant=True,
+    )
+    aboutInfoLinesJson = Property(
+        str,
+        lambda s: json.dumps(
+            [{"label": "游戏数据", "value": s._game_data.currentVersion or "未安装"}],
+            ensure_ascii=False,
+        ),
+        constant=True,
+    )
+    preferenceSectionsJson = Property(str, lambda s: "[]", constant=True)
+    languageOptionsJson = Property(
+        str,
+        lambda s: json.dumps([{"label": "跟随系统", "value": "auto"}], ensure_ascii=False),
+        constant=True,
+    )
 
 
 class FakeUpdateController(QObject):
@@ -677,15 +718,15 @@ qmlRegisterSingletonType(_FakeTheme, "QtQuick", 6, 0, cast(bytes, "AppThemeContr
 def _install_production_context(engine: QQmlApplicationEngine) -> None:
     """Install every global used by the QML application before loading QML."""
     context = engine.rootContext()
+    game_data = FakeGameDataController()
     objects = {
+        "Shell": FakeShell(game_data),
         "splash": _FakeSplash(),
         "errorDialog": _FakeErrorDialog(),
         "TabManager": FakeTabManager(),
         "AppThemeController": _FakeTheme(),
-        "PreferencesController": FakePrefsController(),
-        "GameDataCtrl": FakeGameDataController(),
+        "GameDataCtrl": game_data,
         "UpdateCtrl": FakeGameDataController(),
-        "TelemetryConsentController": DummyController(),
         "ProfileStore": _FakeProfileStore(),
         "Notice": DummyController(),
         "maxHoverBridge": DummyController(),
@@ -858,6 +899,29 @@ def find_text(root: QObject, text: str) -> QObject:
         except RuntimeError:
             pass
     raise AssertionError(f"QML text not found: {text!r}")
+
+
+def collect_item_texts(root: QObject) -> list[str]:
+    """递归收集视觉子项的 ``text`` 属性。
+
+    Repeater 委托是视觉子项，QObject 父对象不一定是布局对象，因此不能只依赖
+    ``findChildren``；这里沿 ``QQuickItem.childItems()`` 遍历。
+    """
+    texts: list[str] = []
+
+    def walk(item: QQuickItem) -> None:
+        try:
+            text = item.property("text")
+        except RuntimeError:
+            text = None
+        if isinstance(text, str) and text:
+            texts.append(text)
+        for child in item.childItems():
+            walk(child)
+
+    if isinstance(root, QQuickItem):
+        walk(root)
+    return texts
 
 
 def click(o: QObject) -> None:
