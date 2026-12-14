@@ -46,6 +46,11 @@ PAGES_DIR = os.path.join(QML_DIR, 'KotonebotUi', 'Pages')
 ICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'icon.png')
 """窗口图标。"""
 
+RESOURCE_ROOT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'resources',
+)
+"""应用资源根目录：kaa 的图片/文档资源。"""
+
 PAGES = (
     ShellPage(
         key='overview', title_key='nav.overview',
@@ -216,6 +221,7 @@ def build_manifest(
         title_key='kaa.title',
         icon_path=ICON_PATH,
         qml_root=APP_QML_DIR,
+        resource_root=RESOURCE_ROOT,
         sessions=sessions,
         profiles=KaaConfigAdapter(store),
         appearance=appearance,
