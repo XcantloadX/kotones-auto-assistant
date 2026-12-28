@@ -93,6 +93,16 @@ artifacts = [
     "kaa/tasks/R.py",
 ]
 
+# hatch_meta.py 动态合并 vendor/kotonebot 与 requirements-own.txt 生成依赖。
+# uv 缓存构建元数据时只跟踪 pyproject.toml，需要显式声明动态输入，
+# 否则改 requirements-own.txt 后 uv lock/sync 不会重新解析。
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "requirements-own.txt" },
+    { file = "vendor/kotonebot/pyproject.toml" },
+]
+
 [tool.uv.sources]
 kotonebot = { path = "vendor/kotonebot", editable = true }
 
