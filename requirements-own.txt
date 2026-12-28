@@ -30,3 +30,5 @@ keyboard~=0.13.5
 sentry-sdk>=2.52.0
 psutil~=6.1
 faiss-cpu>=1.14.3
+# DMM API (kaa/dmm) — 解密本机 DMM 客户端的 accessToken (Electron safeStorage)
+pycryptodome~=3.17

@@ -55,6 +55,7 @@ class ProgressBridge(QObject):
         try:
             kaa.events.task_status_changed += self._on_task_status_changed
             kaa.events.stopped += self._on_stopped
+            kaa.events.task_progress += self._on_task_progress
             self._installed = True
 
             # 初始化任务总数
@@ -74,6 +75,7 @@ class ProgressBridge(QObject):
             try:
                 kaa.events.task_status_changed -= self._on_task_status_changed
                 kaa.events.stopped -= self._on_stopped
+                kaa.events.task_progress -= self._on_task_progress
             except Exception:
                 logger.exception("Failed to uninstall ProgressBridge callbacks")
         self._installed = False
@@ -101,6 +103,31 @@ class ProgressBridge(QObject):
             self.changed.emit()
         except Exception:
             logger.exception("Error in ProgressBridge._on_task_status_changed")
+
+    def _on_task_progress(self, payload: dict) -> None:
+        """task_progress 回调：任务内进度上报（如 DMM 更新下载）。
+
+        :param payload: 进度 dict，含 taskId / phase / percent / done /
+            total / speed / speedText / sizeText。
+        """
+        try:
+            task_id = payload.get('taskId', '')
+            phase = payload.get('phase', '')
+            percent = payload.get('percent')
+            speed_text = payload.get('speedText', '')
+            size_text = payload.get('sizeText', '')
+
+            parts = [phase]
+            if speed_text and speed_text != '—':
+                parts.append(speed_text)
+            if size_text:
+                parts.append(size_text)
+            self._status_text = f"{task_id}: " + ' '.join(parts)
+            if percent is not None:
+                self._progress_percent = int(percent)
+            self.changed.emit()
+        except Exception:
+            logger.exception("Error in ProgressBridge._on_task_progress")
 
     def _on_stopped(self, reason, exc) -> None:
         """stopped 回调。

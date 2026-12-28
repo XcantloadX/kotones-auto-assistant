@@ -37,6 +37,11 @@ Item {
     readonly property var backend:    settingsCtrl?.config?.profile?.backend              ?? {}
     readonly property var startGame:  settingsCtrl?.config?.profile?.tasks?.start_game   ?? {}
     readonly property var endGame:    settingsCtrl?.config?.profile?.tasks?.end_game      ?? {}
+    readonly property var dmm:        settingsCtrl?.config?.profile?.dmm                  ?? {}
+
+    // DMM 登录检查状态: "" = 未检查, "checking" = 检查中, 其余为结果 (ok / invalid / not_logged_in)
+    property string dmmLoginStatus: ""
+    property string dmmLoginMessage: ""
 
     readonly property string emuType: lifecycle.type ?? "custom"
     readonly property var validMethods: validScreenshotMethods[emuType] || [{ value: "auto", label: "自动" }]
@@ -84,6 +89,10 @@ Item {
             root.enumerationLoading = false
             root._hasEnumerated = true
         }
+        function onDmmLoginCheckDone(status, message) {
+            root.dmmLoginStatus = status
+            root.dmmLoginMessage = message
+        }
     }
 
     FormBinder {
@@ -120,6 +129,13 @@ Item {
         prefix: "tasks.end_game"
         errors: root.errors
         onCommitted: function(key, value) { root._commit("tasks.end_game", key, value) }
+    }
+    FormBinder {
+        id: dmm_b
+        data: root.dmm
+        prefix: "dmm"
+        errors: root.errors
+        onCommitted: function(key, value) { root._commit("dmm", key, value) }
     }
 
     // 模拟器实例选项（MuMu / 雷电复用）— 未载入前返回 [] 以触发 FormInstancePicker.autoRefreshIfEmpty。
@@ -261,20 +277,62 @@ Item {
                                 binder: lifecycle_b
                                 field: "emulator_args"
                             }
-                            FormCheckBox {
-                                visible: root.emuType === "dmm"
-                                label: "绕过 DMM 启动器"
-                                binder: startGame_b
-                                field: "dmm_bypass"
-                            }
-                            FormTextField {
-                                visible: root.emuType === "dmm"
-                                label: "DMM 版游戏路径 (可选)"
-                                placeholder: "如：F:\\Games\\gakumas\\gakumas.exe。留空自动识别。"
-                                binder: startGame_b
-                                field: "dmm_game_path"
-                            }
                         }
+                    }
+                }
+            }
+        }
+
+        // ── DMM ────────────────────────────────────────
+        GroupBox {
+            title: "DMM"
+            Layout.fillWidth: true
+            visible: root.emuType === "dmm" && !root.emulatorNotInstalled
+
+            ColumnLayout {
+                width: parent.width
+                spacing: 8
+
+                FormSegmentedButton {
+                    label: "启动游戏方式"
+                    options: [
+                        { label: "通过官方DMM客户端", value: "official" },
+                        { label: "通过小助手客户端",   value: "assistant" }
+                    ]
+                    binder: dmm_b
+                    field: "launch_method"
+                }
+
+                FormCheckBox {
+                    binder: dmm_b
+                    field: "auto_update"
+                    label: "启动时自动检查并更新游戏文件"
+                    enabled: (root.dmm.launch_method ?? "official") === "assistant"
+                    font.strikeout: !enabled
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Label {
+                        text: "DMM 登录状态"
+                    }
+                    Button {
+                        text: root.dmmLoginStatus === "checking" ? "检查中…" : "检查"
+                        enabled: root.dmmLoginStatus !== "checking"
+                        onClicked: {
+                            root.dmmLoginStatus = "checking"
+                            root.dmmLoginMessage = ""
+                            if (settingsCtrl) settingsCtrl.checkDmmLoginAsync()
+                        }
+                    }
+                    Label {
+                        visible: root.dmmLoginMessage !== ""
+                        text: root.dmmLoginMessage
+                        color: root.dmmLoginStatus === "ok" ? "#2e7d32" : "#c62828"
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
                     }
                 }
             }

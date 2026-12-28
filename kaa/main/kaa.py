@@ -21,7 +21,7 @@ from kaa.errors import ElevationRequiredError, WindowsOnlyError
 from kaa.constants import PLAYCOVER_BUNDLE_ID
 
 from kaa.tasks import TASK_CATALOG, end_game
-from kaa.events import KaaEvents
+from kaa.events import get_events
 from kotonebot.errors import UserFriendlyError, UnscalableResolutionError
 from kaa.util.error_handler import handle_exception
 
@@ -307,7 +307,7 @@ class Kaa:
         self.factory = KaaDeviceFactory()
         self._recorder: 'ScreenRecorder | None' = None
         self.catalog = TASK_CATALOG
-        self.events = KaaEvents()
+        self.events = get_events()
         self._error_ctx = _ErrorContext(self)
         self._active_handle: RunHandle | None = None
         self.runner = TaskRunner(self._create_device)
