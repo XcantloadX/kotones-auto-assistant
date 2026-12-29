@@ -46,3 +46,45 @@ class KaaEvents:
         """任务状态变化，状态为 running / finished。"""
         self.stopped: Event[[str, Exception | None], None] = Event()
         """运行结束，参数为 RunOutcome.reason 与原始异常。"""
+        self.task_progress: Event[[dict], None] = Event()
+        """任务内进度上报。参数为进度 dict，含 ``taskId`` / ``phase`` /
+        ``percent`` / ``done`` / ``total`` / ``speed`` / ``speedText`` /
+        ``sizeText``。由任务运行线程触发。"""
+
+    def emit_task_progress(
+        self,
+        task_id: str,
+        phase: str,
+        *,
+        percent: float,
+        done: int,
+        total: int,
+        speed: float = 0.0,
+        speed_text: str = '',
+        size_text: str = '',
+    ) -> None:
+        """构造并触发 task_progress 事件的便捷方法。"""
+        self.task_progress.trigger({
+            'taskId': task_id,
+            'phase': phase,
+            'percent': percent,
+            'done': done,
+            'total': total,
+            'speed': speed,
+            'speedText': speed_text,
+            'sizeText': size_text,
+        })
+
+
+_events: KaaEvents | None = None
+
+
+def get_events() -> KaaEvents:
+    """获取应用级事件单例。
+
+    任务代码无法访问 Kaa 实例，通过此单例上报运行期进度。
+    """
+    global _events
+    if _events is None:
+        _events = KaaEvents()
+    return _events

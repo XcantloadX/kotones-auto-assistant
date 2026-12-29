@@ -24,6 +24,8 @@ class SettingsController(QObject):
     operationFailed = Signal(str)
     emulatorInstancesReady = Signal(str, str)
     emulatorNotInstalled = Signal(str)
+    dmmLoginCheckDone = Signal(str, str)
+    """DMM 登录检查完成。参数: (status, message)。status: ok / invalid / not_logged_in"""
 
     def __init__(self, session: KaaSession, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -245,6 +247,42 @@ class SettingsController(QObject):
         except Exception:
             logger.exception("Failed to enumerate instances for %s", emulator_type)
         return []
+
+    @Slot()
+    def checkDmmLoginAsync(self) -> None:
+        """异步检查 DMM 登录状态，结果经 dmmLoginCheckDone 信号回传。"""
+        def _run() -> None:
+            from kaa.dmm import auth
+            from kaa.dmm import errors as dmm_errors
+            try:
+                session = auth.create_session(auth.default_token_store())
+                if session.get_access_token() is None:
+                    self.dmmLoginCheckDone.emit('not_logged_in', '未检测到登录状态。请先通过官方 DMM 客户端登录一次。')
+                    return
+                try:
+                    session.user_info()
+                    self.dmmLoginCheckDone.emit('ok', 'DMM 登录状态有效。')
+                    return
+                except dmm_errors.DmmLoginRequiredError:
+                    pass
+                # 缓存的 token 失效，尝试从本机 DMM 客户端重新提取
+                token_dict = auth.local_dmm_token()
+                if token_dict and token_dict.get('accessToken'):
+                    session.actauth = token_dict
+                    token_store = auth.default_token_store()
+                    token_store.set(token_dict['accessToken'])
+                    try:
+                        session.user_info()
+                        self.dmmLoginCheckDone.emit('ok', '登录状态有效（已从本机 DMM 客户端刷新）。')
+                        return
+                    except dmm_errors.DmmLoginRequiredError:
+                        pass
+                self.dmmLoginCheckDone.emit('invalid', '登录已失效。请打开官方 DMM 客户端重新登录，然后再次检查。')
+            except Exception as e:
+                logger.exception('Failed to check DMM login')
+                self.dmmLoginCheckDone.emit('invalid', f'检查失败: {e}')
+
+        threading.Thread(target=_run, daemon=True).start()
 
     @Slot()
     def resetGameWindow(self) -> None:

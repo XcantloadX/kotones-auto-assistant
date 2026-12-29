@@ -142,16 +142,6 @@ class StartGameConfig(ConfigModel):
     （目前仅对 DMM 版有效。）
     """
 
-    dmm_game_path: str | None = None
-    """
-    DMM 版游戏路径。若不填写，会自动检测。
-
-    例：`F:\\Games\\gakumas\\gakumas.exe`
-    """
-
-    dmm_bypass: bool = False
-    """绕过 DMM 启动器直接启动游戏（实验性）"""
-
 class EndGameConfig(ConfigModel):
     exit_kaa: bool = False
     """退出 kaa"""
@@ -183,7 +173,14 @@ class IdleModeConfig(ConfigModel):
 
 
 
-CONFIG_VERSION_CODE = 16
+class DmmConfig(ConfigModel):
+    launch_method: Literal['official', 'assistant'] = 'official'
+    """启动游戏方式：official=通过官方 DMM 客户端；assistant=通过小助手客户端（kaa 直接调 DMM API 启动）"""
+    auto_update: bool = False
+    """启动游戏时自动检查并更新游戏文件（仅 assistant 模式生效）"""
+
+
+CONFIG_VERSION_CODE = 17
 
 
 class TasksConfig(ConfigModel):
@@ -244,6 +241,9 @@ class KaaConfig(Profile):
 
     tasks: TasksConfig = TasksConfig()
     """任务配置"""
+
+    dmm: DmmConfig = DmmConfig()
+    """DMM 配置"""
 
     trace: TraceConfig = TraceConfig()
     """跟踪配置"""

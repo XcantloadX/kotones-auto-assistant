@@ -129,7 +129,7 @@ class KaaScheduleTarget(ScheduleTarget):
 
 
 class KaaTaskSource(TaskViewSource):
-    """按当前 profile 的 ``tasks`` 分节投影任务列表。"""
+    """投影 kaa 的任务目录。"""
 
     def __init__(
         self,
@@ -147,22 +147,17 @@ class KaaTaskSource(TaskViewSource):
         return self._profile_getter()
 
     def tasks(self) -> tuple[TaskItem, ...]:
-        name = self._profile()
-        if not name:
-            return ()
-        try:
-            config = self._store.read(name, not_exist=None)
-        except Exception:
-            logger.exception('读取 profile 失败：%s', name)
-            return ()
-        if config is None:
-            return ()
-        dumped = config.tasks.model_dump()
-        items: list[TaskItem] = []
-        for task_id, payload in dumped.items():
-            enabled = payload.get('enabled') if isinstance(payload, dict) else None
-            items.append(TaskItem(id=task_id, name=task_id, enabled=enabled if isinstance(enabled, bool) else None))
-        return tuple(items)
+        """按任务目录顺序投影全部任务，展示名取自目录声明。
+
+        任务页不提供启用开关（启用状态在设置页维护），因此 ``enabled`` 恒为
+        ``None``，与任务页此前只显示「启动」按钮的表现一致。
+        """
+        from kaa.tasks import TASK_CATALOG
+
+        return tuple(
+            TaskItem(id=spec.id, name=spec.name, description=spec.description)
+            for spec in TASK_CATALOG.all()
+        )
 
     def set_enabled(self, task_id: str, enabled: bool) -> None:
         name = self._profile()

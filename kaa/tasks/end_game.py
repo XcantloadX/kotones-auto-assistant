@@ -6,6 +6,7 @@ from ..kaa_context import instance
 from kaa.config import conf
 from kaa.config.base_config import CustomDevice, DmmDevice
 from kaa.constants import GAME_PACKAGE_NAME, PLAYCOVER_BUNDLE_ID
+from kaa.tasks.start_game import locate_game_path
 from kotonebot import task, action, device
 from ..util.app_lifecycle import request_exit
 
@@ -85,15 +86,16 @@ def end_game():
     # 恢复汉化插件
     if conf().tasks.end_game.restore_gakumas_localify:
         logger.info('Restoring Gakumas Localify...')
-        game_path = conf().tasks.start_game.dmm_game_path
+        game_path = locate_game_path()
         if not game_path:
-            raise ValueError('dmm_game_path unset.')
-        plugin_path = os.path.join(os.path.dirname(game_path), 'version.dll')
-        if not os.path.exists(plugin_path + '.disabled'):
-            logger.warning('Disabled Gakumas Localify not found. Skipped restore.')
+            logger.warning('DMM game path not found. Skipped restore.')
         else:
-            os.rename(plugin_path + '.disabled', plugin_path)
-            logger.info('Gakumas Localify restored.')
+            plugin_path = os.path.join(os.path.dirname(game_path), 'version.dll')
+            if not os.path.exists(plugin_path + '.disabled'):
+                logger.warning('Disabled Gakumas Localify not found. Skipped restore.')
+            else:
+                os.rename(plugin_path + '.disabled', plugin_path)
+                logger.info('Gakumas Localify restored.')
 
     # 关机
     if conf().tasks.end_game.shutdown:

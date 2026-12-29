@@ -69,7 +69,7 @@ PageContainer {
 
                     Image {
                         anchors.fill: parent
-                        source: "file:///" + splash.iconPath
+                        source: Shell.iconPath
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                     }
@@ -79,13 +79,13 @@ PageContainer {
                     spacing: 2
 
                     Label {
-                        text: "琴音小助手"
+                        text: Shell.appName
                         font.pixelSize: 30
                         font.weight: Font.DemiBold
                     }
 
                     Label {
-                        text: "v" + splash.appVersion
+                        text: "v" + Shell.version
                         font.pixelSize: 16
                         opacity: 0.65
                     }
@@ -289,7 +289,7 @@ PageContainer {
                                     if (card._tabIdx < 0) {
                                         TabManager.openProfile(modelData.configName)
                                     } else {
-                                        TabManager.setActiveTab(card._tabIdx)
+                                        TabManager.activateTab(card._tabIdx)
                                     }
                                 }
                             }

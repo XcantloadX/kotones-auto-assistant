@@ -3,8 +3,8 @@ import logging
 
 from kaa.application.services.config_service import (
     ConfigService,
-    _set_dict_path,
-    _get_dict_path,
+    set_dict_path,
+    get_dict_path,
 )
 from kaa.config.schema import KaaConfig
 from kaa.config.validation import ConfigIssue
@@ -43,7 +43,7 @@ class ConfigDraft:
         """base + dirty 合并后的视图，供 FormBinder.data 显示。"""
         merged = copy.deepcopy(self._base)
         for path, value in self._dirty.items():
-            _set_dict_path(merged, path, value)
+            set_dict_path(merged, path, value)
         return merged
 
     def view_shared(self) -> dict:
@@ -54,7 +54,7 @@ class ConfigDraft:
         """读取字段值：dirty 优先，fallback 到 base。"""
         if path in self._dirty:
             return self._dirty[path]
-        return _get_dict_path(self._base, path)
+        return get_dict_path(self._base, path)
 
     def set(self, path: str, value) -> None:
         """编辑字段：只进 dirty，不碰 live。"""
@@ -90,7 +90,7 @@ class ConfigDraft:
         """
         data = self._cs.get_config().model_dump(mode='json')
         for path, value in self._dirty.items():
-            _set_dict_path(data, path, value)
+            set_dict_path(data, path, value)
         try:
             candidate = KaaConfig.model_validate(data)
         except Exception:

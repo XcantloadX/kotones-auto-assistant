@@ -14,7 +14,7 @@ import logging
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt
 
-from kaa.application.services.config_service import ConfigService, _get_dot_path
+from kaa.application.services.config_service import ConfigService, get_dot_path
 from kaa.tasks import TASK_CATALOG, TASK_CONFIG_NAMES
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ class TaskEnabledModel(QAbstractListModel):
                 continue
             name = spec.name
             path = 'tasks.%s.enabled' % config_name
-            enabled = bool(_get_dot_path(config, path))
+            enabled = bool(get_dot_path(config, path))
             items.append({
                 'key': key,
                 'name': name,
@@ -82,7 +82,7 @@ class TaskEnabledModel(QAbstractListModel):
         config = self._cs.get_config()
         for row, item in enumerate(self._items):
             old_enabled = item['enabled']
-            item['enabled'] = bool(_get_dot_path(config, item['path']))
+            item['enabled'] = bool(get_dot_path(config, item['path']))
             if item['enabled'] != old_enabled:
                 idx = self.index(row, 0)
                 self.dataChanged.emit(idx, idx, [self.EnabledRole])

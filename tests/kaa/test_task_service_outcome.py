@@ -59,6 +59,7 @@ def _make_service(handle: _FakeHandle | None = None) -> tuple[TaskService, types
         config=types.SimpleNamespace(tasks=types.SimpleNamespace()),
         catalog=types.SimpleNamespace(resolve=lambda config: ()),
         start=lambda tasks: handle,
+        start_all=lambda: handle,
     )
     return TaskService(cast(Kaa, kaa)), kaa
 
@@ -111,9 +112,7 @@ class TestWait:
 
     def test_start_all_attaches_handle(self):
         handle = _FakeHandle(RunOutcome(reason='completed', results=(), exception=None))
-        ts, kaa = _make_service(handle)
-        specs = (TaskSpec('a', 'A', '', lambda: None),)
-        kaa.catalog.resolve = lambda config: specs
+        ts, _ = _make_service(handle)
         ts.start_all_tasks()
         assert ts.is_running()
 

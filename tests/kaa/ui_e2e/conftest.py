@@ -8,6 +8,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
+
 from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, Qt, QMetaObject
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent, QQmlEngine, qmlRegisterSingletonType
@@ -19,6 +21,9 @@ TEST_DIR = ROOT / "tests" / "kaa" / "ui_e2e"
 
 from kotonebot.app.ui.shell import QML_DIR as SHELL_QML_DIR  # noqa: E402
 """外壳 QML 目录：KotonebotUi 模块的 import 根。"""
+
+from kotonebot.app.ui.contracts.text import TextResolver  # noqa: E402
+from kotonebot.app.ui.i18n import DEFAULTS  # noqa: E402
 
 QML_DIR = Path(SHELL_QML_DIR) / "KotonebotUi" / "Pages"
 """外壳独占页面目录：About/Log/Preferences/Task。"""
@@ -143,8 +148,8 @@ class FakeTabManager(QObject):
         self.calls.append(("openTab", str(n)))
 
     @Slot(int)
-    def setActiveTab(self, i: int) -> None:
-        self.calls.append(("setActiveTab", int(i)))
+    def activateTab(self, i: int) -> None:
+        self.calls.append(("activateTab", int(i)))
 
     @Slot(str)
     def createProfile(self, n: str) -> None:
@@ -324,6 +329,46 @@ class FakeGameDataController(QObject):
     @Slot()
     def cancelUpdate(self) -> None:
         self.calls.append("cancelUpdate")
+
+
+class FakeShell(QObject):
+    """外壳 Shell 全局对象的替身：清单驱动后的品牌 / 版本 / 链接 / 信息行投影。"""
+
+    def __init__(self, game_data: FakeGameDataController) -> None:
+        super().__init__()
+        self._game_data = game_data
+
+    appName = Property(str, lambda s: "琴音小助手", constant=True)
+    version = Property(str, lambda s: "test", constant=True)
+    iconPath = Property(str, lambda s: "", constant=True)
+    aboutSubtitle = Property(str, lambda s: "", constant=True)
+    aboutLinksJson = Property(
+        str,
+        lambda s: json.dumps(
+            [
+                {"label": "GitHub", "href": "https://github.com/XcantloadX/kotones-auto-assistant"},
+                {"label": "Bilibili", "href": "https://space.bilibili.com/3546853903698457"},
+                {"label": "教程文档", "href": "https://www.kdocs.cn/l/cetCY8mGKHLj"},
+                {"label": "QQ 群", "href": "https://qm.qq.com/q/OI0C3rMmAs"},
+            ],
+            ensure_ascii=False,
+        ),
+        constant=True,
+    )
+    aboutInfoLinesJson = Property(
+        str,
+        lambda s: json.dumps(
+            [{"label": "游戏数据", "value": s._game_data.currentVersion or "未安装"}],
+            ensure_ascii=False,
+        ),
+        constant=True,
+    )
+    preferenceSectionsJson = Property(str, lambda s: "[]", constant=True)
+    languageOptionsJson = Property(
+        str,
+        lambda s: json.dumps([{"label": "跟随系统", "value": "auto"}], ensure_ascii=False),
+        constant=True,
+    )
 
 
 class FakeUpdateController(QObject):
@@ -534,6 +579,76 @@ class FakeRunController(QObject):
         self.calls.append(("setTaskEnabled", str(p), bool(v)))
 
 
+class FakeTextBridge(QObject):
+    """外壳文案桥的替身：与生产一致，用 TextResolver + 外壳默认表取词。"""
+
+    languageChanged = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._resolver = TextResolver(DEFAULTS)
+
+    language = Property(str, lambda s: s._resolver.language, notify=languageChanged)
+
+    @Slot(str)
+    def setLanguage(self, language: str) -> None:
+        if self._resolver.language == language:
+            return
+        self._resolver.set_language(language)
+        self.languageChanged.emit()
+
+    @Slot(str, result=str)
+    def t(self, key: str) -> str:
+        return self._resolver.resolve(key)
+
+    @Slot(str, dict, result=str)
+    def tf(self, key: str, params: dict) -> str:
+        return self._resolver.resolve(key, **params)
+
+
+class FakeTaskController(QObject):
+    """外壳任务控制器的替身：清单任务视图源 + 启动策略分发。"""
+
+    tasksChanged = Signal()
+    configureRequested = Signal(str, str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: list[dict[str, JsonValue]] = [
+            {
+                "id": "task_a",
+                "name": "任务A",
+                "description": "",
+                "kind": "direct",
+                "toggleable": False,
+                "enabled": False,
+            },
+            {
+                "id": "task_b",
+                "name": "任务B",
+                "description": "",
+                "kind": "direct",
+                "toggleable": False,
+                "enabled": False,
+            },
+        ]
+        self.calls: list[Call] = []
+
+    tasksJson = Property(list, lambda s: s.items, notify=tasksChanged)
+
+    @Slot(str)
+    def launch(self, task_id: str) -> None:
+        self.calls.append(("launch", str(task_id)))
+
+    @Slot(str, bool)
+    def setEnabled(self, task_id: str, enabled: bool) -> None:
+        self.calls.append(("setEnabled", str(task_id), bool(enabled)))
+
+    @Slot()
+    def commitConfigure(self) -> None:
+        self.calls.append(("commitConfigure",))
+
+
 @pytest.fixture(scope="session")
 def qapp():
     app = QGuiApplication.instance() or QGuiApplication([])
@@ -677,15 +792,17 @@ qmlRegisterSingletonType(_FakeTheme, "QtQuick", 6, 0, cast(bytes, "AppThemeContr
 def _install_production_context(engine: QQmlApplicationEngine) -> None:
     """Install every global used by the QML application before loading QML."""
     context = engine.rootContext()
+    game_data = FakeGameDataController()
     objects = {
+        "Shell": FakeShell(game_data),
+        "TextBridge": FakeTextBridge(),
+        "Tasks": FakeTaskController(),
         "splash": _FakeSplash(),
         "errorDialog": _FakeErrorDialog(),
         "TabManager": FakeTabManager(),
         "AppThemeController": _FakeTheme(),
-        "PreferencesController": FakePrefsController(),
-        "GameDataCtrl": FakeGameDataController(),
+        "GameDataCtrl": game_data,
         "UpdateCtrl": FakeGameDataController(),
-        "TelemetryConsentController": DummyController(),
         "ProfileStore": _FakeProfileStore(),
         "Notice": DummyController(),
         "maxHoverBridge": DummyController(),
@@ -759,6 +876,11 @@ def _retain_test_objects(engine: QQmlApplicationEngine, objects: Mapping[str, ob
 def _retain_test_components(engine: QQmlApplicationEngine) -> None:
     _state(engine).components = []
     _state(engine).roots = []
+
+
+def context_object(engine: QQmlApplicationEngine, name: str) -> object:
+    """取测试引擎上注册的全局替身，便于用例断言其调用记录。"""
+    return _state(engine).context_objects.get(name)
 
 
 def load_path(
@@ -858,6 +980,29 @@ def find_text(root: QObject, text: str) -> QObject:
         except RuntimeError:
             pass
     raise AssertionError(f"QML text not found: {text!r}")
+
+
+def collect_item_texts(root: QObject) -> list[str]:
+    """递归收集视觉子项的 ``text`` 属性。
+
+    Repeater 委托是视觉子项，QObject 父对象不一定是布局对象，因此不能只依赖
+    ``findChildren``；这里沿 ``QQuickItem.childItems()`` 遍历。
+    """
+    texts: list[str] = []
+
+    def walk(item: QQuickItem) -> None:
+        try:
+            text = item.property("text")
+        except RuntimeError:
+            text = None
+        if isinstance(text, str) and text:
+            texts.append(text)
+        for child in item.childItems():
+            walk(child)
+
+    if isinstance(root, QQuickItem):
+        walk(root)
+    return texts
 
 
 def click(o: QObject) -> None:

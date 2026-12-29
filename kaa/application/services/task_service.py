@@ -53,10 +53,24 @@ class TaskService:
         self.is_stopping = False
         return handle
 
+    def _start_all(self) -> RunHandle:
+        """启动全部启用任务并返回句柄。
+
+        任务解析在 ``Kaa.start_all`` 内部基于配置快照进行，保证与任务
+        执行使用同一份配置。
+        """
+        if self.is_running():
+            logger.warning('Cannot start tasks, a task is already running.')
+            raise RuntimeError('A task is already running.')
+        handle = self._kaa.start_all()
+        self._handle = handle
+        self.is_stopping = False
+        return handle
+
     def start_all_tasks(self) -> None:
         """启动全部启用任务。"""
         logger.info('Starting all tasks...')
-        self._start(self._kaa.catalog.resolve(self._kaa.config))
+        self._start_all()
 
     def start_single_task(self, task_id: str) -> None:
         """按 id 单独启动一个任务。
@@ -80,7 +94,7 @@ class TaskService:
 
     def run_all_blocking(self) -> RunOutcome:
         """阻塞运行全部启用任务，供 CLI 使用。"""
-        handle = self._start(self._kaa.catalog.resolve(self._kaa.config))
+        handle = self._start_all()
         return self._wait(handle)
 
     def run_tasks_blocking(self, tasks: Iterable[TaskSpec]) -> RunOutcome:

@@ -119,7 +119,6 @@ class KaaShellSession:
             return
         self._session.initialize()
         from kaa.application.ui.controllers.log_bridge import LogBridge
-        from kaa.application.ui.controllers.preferences_controller import PreferencesController
         from kaa.application.ui.controllers.produce_controller import ProduceController
         from kaa.application.ui.controllers.progress_bridge import ProgressBridge
         from kaa.application.ui.controllers.run_controller import RunController
@@ -146,7 +145,6 @@ class KaaShellSession:
                 'progress': ProgressBridge(self._session, parent),
                 'produce': ProduceController(self._session, parent),
                 'update': UpdateController(self._session, parent),
-                'preferences': PreferencesController(self._store, parent),
             }
         )
         self._started = True

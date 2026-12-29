@@ -1264,6 +1264,58 @@ class SharedV2ToV3(MigrationStep):
             logger.exception("Error migrating shared config")
 
 
+class ProfileV16ToV17(MigrationStep):
+    """DMM 启动配置重构。
+
+    - 删除 ``tasks.start_game.dmm_bypass``：True 时迁移为 ``dmm.launch_method = 'assistant'``，
+      False/缺失时迁移为 ``'official'``。
+    - 删除 ``tasks.start_game.dmm_game_path``：游戏路径不再由配置提供，一律自动检测。
+    """
+
+    def check_needed(self, ctx: MigrationContext) -> bool:
+        profiles_dir = ctx.root / 'profiles'
+        if not profiles_dir.exists():
+            return False
+        for f in profiles_dir.glob('*.json'):
+            try:
+                data = json.loads(f.read_text(encoding='utf-8'))
+            except Exception:
+                continue
+            if data.get('version', 0) < 17:
+                return True
+        return False
+
+    def apply(self, ctx: MigrationContext) -> None:
+        profiles_dir = ctx.root / 'profiles'
+        if not profiles_dir.exists():
+            return
+        migrated_bypass = 0
+        for f in profiles_dir.glob('*.json'):
+            try:
+                data = json.loads(f.read_text(encoding='utf-8'))
+            except Exception:
+                continue
+            if data.get('version', 0) >= 17:
+                continue
+            tasks = data.get('tasks', {})
+            start_game = tasks.get('start_game', {})
+            if isinstance(start_game, dict):
+                if start_game.pop('dmm_bypass', False):
+                    data.setdefault('dmm', {})['launch_method'] = 'assistant'
+                    migrated_bypass += 1
+                start_game.pop('dmm_game_path', None)
+                tasks['start_game'] = start_game
+                data['tasks'] = tasks
+            data['version'] = 17
+            f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        if migrated_bypass:
+            ctx.messages.append(MigrationMessage(
+                text="「绕过 DMM 启动器」已升级为「启动游戏方式：通过小助手客户端」，可在设置中的 DMM 区域调整。",
+                old_version='v16',
+                new_version='v17',
+            ))
+
+
 migration_chain = MigrationChain(steps=[
     ProfileV1ToV2(),
     ProfileV2ToV3(),
@@ -1281,6 +1333,7 @@ migration_chain = MigrationChain(steps=[
     ProfileV13ToV14(),
     ProfileV14ToV15(),
     ProfileV15ToV16(),
+    ProfileV16ToV17(),
     SharedV2ToV3(),
 ])
 """配置迁移链，档案与共享偏好共用一个链。"""

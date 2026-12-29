@@ -1,9 +1,6 @@
 """启动游戏，领取登录奖励，直到首页为止"""
 import os
-import re
-import json
 import logging
-import subprocess
 
 from kotonebot.util import Countdown
 from kotonebot.backend.loop import Loop
@@ -15,14 +12,13 @@ from kaa.config import conf
 from .actions.scenes import at_home, goto_home
 from .actions.commu import handle_unread_commu
 from kaa.tasks.common import skip
-from ..kaa_context import save_config
 from kaa.constants import GAME_PACKAGE_NAME, KUYO_PACKAGE_NAME, PLAYCOVER_BUNDLE_ID
 from kaa.errors import GameUpdateNeededError, DmmGameLaunchError
 
 logger = logging.getLogger(__name__)
 
 def locate_game_path() -> str | None:
-    """自动获取 DMM 版游戏路径。"""
+    """自动获取 DMM 版游戏路径（来自本机 dmmgame.cnf）。"""
     logger.info('Locating DMM game path...')
     app_data = os.getenv('APPDATA')
     if not app_data:
@@ -32,6 +28,7 @@ def locate_game_path() -> str | None:
     if not os.path.exists(dmm_config_path):
         logger.warning('DMM config does not exist. Location failed.')
         return None
+    import json
     with open(dmm_config_path, 'r', encoding='utf-8') as f:
         dmm_config = json.load(f)
     for content in dmm_config.get('contents', []):
@@ -45,54 +42,70 @@ def locate_game_path() -> str | None:
     logger.info(f'Game path: {game_path}')
     if game_path:
         game_path = os.path.join(game_path, 'gakumas.exe')
-    if game_path and not conf().tasks.start_game.dmm_game_path:
-        logger.info('Saving game path to config...')
-        conf().tasks.start_game.dmm_game_path = game_path
-        save_config()
     return game_path
 
-def start_windows_bypass():
+
+def start_windows_assistant() -> None:
+    """通过小助手（kaa 直接调 DMM API）启动游戏。
+
+    使用 DMM launch API 获取启动参数后直接启动游戏进程，
+    可选自动检查并更新游戏文件。失败时抛出 DmmGameLaunchError，由调用方回退。
     """
-    绕过 DMMPlayer 直接启动游戏。
-    """
-    appdata = os.getenv('APPDATA')
-    if not appdata:
-        raise DmmGameLaunchError('APPDATA not found.')
-    log_path = os.path.join(appdata, 'dmmgameplayer5', 'logs', 'dll.log')
+    from kaa.dmm import GAKUMAS_GAME_TYPE, GAKUMAS_PRODUCT_ID
+    from kaa.dmm import auth
+    from kaa.dmm import errors as dmm_errors
+    from kaa.dmm import games, update
+    from kaa.events import get_events
 
-    if not os.path.exists(log_path):
-        raise DmmGameLaunchError(f'DMMGamePlayer log file not found at {log_path}')
+    install_dir = games.local_game_dir(GAKUMAS_PRODUCT_ID)
+    if install_dir is None:
+        raise DmmGameLaunchError(
+            '未在 dmmgame.cnf 中找到游戏 gakumas，请确认已通过 DMM 客户端安装游戏。')
 
-    last_launch_line = None
-    with open(log_path, 'r', encoding='utf-8', errors='ignore') as f:
-        for line in f:
-            if "Execute of:: gakumas exe" in line:
-                last_launch_line = line
-
-    if not last_launch_line:
-        raise DmmGameLaunchError('Could not find any run records for "Gakumas" in the DMM log. Please launch the game normally once through the DMM client.')
-
-    regex = r'exe:\s*(?P<exe_path>.*?gakumas\.exe).*?/viewer_id=(?P<viewer_id>[^\s]+).*?/open_id=(?P<open_id>[^\s]+).*?/pf_access_token=(?P<pf_token>[^\s]+)'
-    match = re.search(regex, last_launch_line)
-
-    if not match:
-        raise DmmGameLaunchError('Failed to extract complete launch information from the log. The log format may have changed.')
-
-    game_info = match.groupdict()
-    exe_path = game_info['exe_path']
-    working_dir = os.path.dirname(exe_path)
-    args = [
-        exe_path,
-        f"/viewer_id={game_info['viewer_id']}",
-        f"/open_id={game_info['open_id']}",
-        f"/pf_access_token={game_info['pf_token']}"
-    ]
+    def report_progress(payload: dict) -> None:
+        """把更新进度经 kaa.events 上报（由 ProgressBridge 等订阅者展示）。"""
+        get_events().emit_task_progress(
+            'start_game',
+            f"更新游戏文件({payload['phase']})",
+            percent=payload['percent'],
+            done=payload['done'],
+            total=payload['total'],
+            speed=payload['speed'],
+            speed_text=payload['speedText'],
+            size_text=payload['sizeText'],
+        )
 
     try:
-        # CREATE_NO_WINDOW to avoid console popup
-        subprocess.Popen(args, cwd=working_dir, creationflags=0x08000000)
+        session = auth.create_session(auth.default_token_store())
+        if session.get_access_token() is None:
+            raise DmmGameLaunchError(
+                '尚未登录 DMM。请先通过官方 DMM 客户端登录一次，或在设置的 DMM 区域点击「检查」。')
+        session.user_info()
+        launch_info = games.launch_game(session, GAKUMAS_PRODUCT_ID, GAKUMAS_GAME_TYPE)
+
+        if conf().dmm.auto_update:
+            logger.info('Checking game update...')
+            local = games.local_game_info(GAKUMAS_PRODUCT_ID)
+            local_version = (local or {}).get('detail', {}).get('version')
+            if local_version is None or local_version != launch_info.latest_version:
+                logger.info('Updating game files (local=%s latest=%s)...',
+                            local_version, launch_info.latest_version)
+                changed = update.download_update(
+                    session, launch_info.sign or '', launch_info.file_list_url or '',
+                    install_dir, progress=update.UpdateProgress(on_update=report_progress))
+                logger.info('Updated %d file(s).', len(changed))
+                if launch_info.latest_version:
+                    games.set_local_version(GAKUMAS_PRODUCT_ID, launch_info.latest_version)
+            else:
+                logger.info('Game is up to date (%s).', local_version)
+
+        games.start_game_direct(launch_info, install_dir)
+    except dmm_errors.DmmApiError as e:
+        raise DmmGameLaunchError(f'DMM API 调用失败: {e}') from e
+    except DmmGameLaunchError:
+        raise
     except Exception as e:
-        raise DmmGameLaunchError(f'Failed to start the game directly: {e}')
+        raise DmmGameLaunchError(f'小助手启动游戏失败: {e}') from e
 
 # TODO: 这个函数功能和 kaa\tasks\actions\scenes.py 中的 goto_home 重复了，后续需要合并
 @action('启动游戏.进入首页', screenshot_mode='manual')
@@ -185,10 +198,10 @@ def windows_launch():
     # 处理汉化插件
     if conf().tasks.start_game.disable_gakumas_localify:
         logger.info('Disabling Gakumas Localify...')
-        game_path = conf().tasks.start_game.dmm_game_path or locate_game_path()
+        game_path = locate_game_path()
         logger.debug('Game path: %s', game_path)
         if not game_path:
-            raise ValueError('dmm_game_path unset and auto-locate failed.')
+            raise ValueError('Auto-locate DMM game path failed.')
         
         plugin_path = os.path.join(os.path.dirname(game_path), 'version.dll')
         logger.debug('Plugin path: %s', plugin_path)
@@ -219,15 +232,10 @@ def windows_launch():
         logger.debug('Game already started.')
         return
     
-    for _ in [1]:
-        if conf().tasks.start_game.dmm_bypass:
-            logger.info('Bypassing DMM launcher to start game directly...')
-            try:
-                start_windows_bypass()
-                break
-            except DmmGameLaunchError:
-                logger.exception('Failed to bypass DMM launcher, fallback to DMM launcher...')
-        
+    if conf().dmm.launch_method == 'assistant':
+        logger.info('Starting game via assistant (DMM API) ...')
+        start_windows_assistant()
+    else:
         logger.info('Starting game via DMM launcher...')
         os.startfile('dmmgameplayer://play/GCL/gakumas/cl/win')
     
