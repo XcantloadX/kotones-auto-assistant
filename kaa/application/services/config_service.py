@@ -1,13 +1,33 @@
+"""Qt 侧的配置服务：ConfigManager 的 UI 适配层。
+
+所有权与写穿逻辑在 :class:`kaa.config.manager.ConfigManager`（Qt-free）；
+本类只负责把管理器的变更回调桥接成 Qt 信号，供 QML 控制器订阅。
+"""
+
 import logging
-from typing_extensions import deprecated
 
 from PySide6.QtCore import QObject, Signal
+from typing_extensions import deprecated
 
-from kotonebot.app.profile import ConfigIssue, ConfigValidationError, ProfileStore
+from kotonebot.app.profile import ConfigIssue
 
+from kaa.config.manager import (
+    ConfigManager,
+    get_dict_path,
+    get_dot_path,
+    set_dict_path,
+)
+
+__all__ = [
+    'ConfigService',
+    'ConfigSignalBus',
+    'set_dot_path',
+    'get_dot_path',
+    'set_dict_path',
+    'get_dict_path',
+]
 from kaa.config.schema import KaaConfig
 from kaa.config.shared import KaaSharedSettings
-from kaa.config.validation import validate_profile_config
 
 logger = logging.getLogger(__name__)
 
@@ -17,53 +37,22 @@ class ConfigSignalBus(QObject):
     configChanged = Signal()
 
 
-def _set_dot_path(obj, dot_path: str, value) -> None:
-    """按 dot path 设置嵌套属性。"""
-    parts = dot_path.split('.')
-    for part in parts[:-1]:
-        obj = getattr(obj, part)
-    setattr(obj, parts[-1], value)
-
-
-def _get_dot_path(obj, dot_path: str):
-    """按 dot path 读取嵌套属性。"""
-    parts = dot_path.split('.')
-    for part in parts:
-        obj = getattr(obj, part)
-    return obj
-
-
-def _set_dict_path(d: dict, dot_path: str, value) -> None:
-    """按 dot path 设置嵌套字典值。"""
-    parts = dot_path.split('.')
-    for part in parts[:-1]:
-        d = d.setdefault(part, {})
-    d[parts[-1]] = value
-
-
-def _get_dict_path(d: dict, dot_path: str):
-    """按 dot path 读取嵌套字典值。"""
-    parts = dot_path.split('.')
-    for part in parts:
-        d = d[part]
-    return d
-
-
 class ConfigService:
-    """
-    Manages application configuration, including loading, saving, and validation.
-    """
+    """ConfigManager 的 Qt 适配层。不持有配置状态。"""
 
-    def __init__(
-        self,
-        name: str,
-        store: ProfileStore[KaaConfig, KaaSharedSettings],
-    ):
-        self._name = name
-        self._store = store
-        self._config: KaaConfig | None = None
+    def __init__(self, manager: ConfigManager):
+        self._manager = manager
         self._bus: ConfigSignalBus | None = None
-        self.load()
+        self._manager.add_listener(self._on_manager_changed)
+
+    def _on_manager_changed(self) -> None:
+        if self._bus is not None:
+            self._bus.configChanged.emit()
+
+    @property
+    def manager(self) -> ConfigManager:
+        """底层配置管理器（所有权所在）。"""
+        return self._manager
 
     def bus(self) -> ConfigSignalBus:
         """惰性构造 ConfigSignalBus。首次调用应在 GUI 线程，affinity 自动正确。"""
@@ -73,27 +62,20 @@ class ConfigService:
 
     def load(self):
         """从磁盘加载 profile，若不存在则创建默认值。"""
-        self._config = self._store.read(self._name, not_exist='create')
-        logger.info("Configuration '%s' loaded.", self._name)
+        self._manager.reload()
 
     def reload(self):
         """从磁盘重新加载 profile。"""
-        self.load()
-        if self._bus:
-            self._bus.configChanged.emit()
+        self._manager.reload()
         logger.info("Configuration reloaded from disk.")
 
     def set_config(self, config: KaaConfig) -> None:
         """设置当前内存中的 profile 配置（不写盘）。"""
-        self._config = config
-        if self._bus:
-            self._bus.configChanged.emit()
+        self._manager.set_config(config)
 
     def get_config(self) -> KaaConfig:
         """返回当前 profile 配置。"""
-        if self._config is None:
-            raise RuntimeError("Config not loaded.")
-        return self._config
+        return self._manager.get_config()
 
     # 兼容旧调用方
     @deprecated("use get_config() instead")
@@ -106,39 +88,29 @@ class ConfigService:
 
     def get_shared(self) -> KaaSharedSettings:
         """返回 _shared.json 配置（含 misc）。"""
-        return self._store.read_shared()
+        return self._manager.get_shared()
 
     def save_shared(self, shared: KaaSharedSettings) -> None:
         """将 shared config 写入磁盘。"""
-        self._store.write_shared(shared)
+        self._manager.save_shared(shared)
         logger.info("Shared configuration saved successfully.")
+
+    def snapshot(self) -> KaaConfig:
+        """固化当前配置为线程私有快照。"""
+        return self._manager.snapshot()
 
     def apply_field(self, dot_path: str, value) -> None:
         """即时写入：就地改 + 写盘 + emit。不校验。"""
-        assert self._config is not None
-        _set_dot_path(self._config, dot_path, value)
-        self._store.write(self._name, self._config)
-        if self._bus:
-            self._bus.configChanged.emit()
+        self._manager.apply_field(dot_path, value)
 
     def apply_fields(self, items: list[tuple[str, object]]) -> None:
         """批量即时写入：一次写盘 + 一次 emit。"""
-        assert self._config is not None
-        for path, value in items:
-            _set_dot_path(self._config, path, value)
-        self._store.write(self._name, self._config)
-        if self._bus:
-            self._bus.configChanged.emit()
+        self._manager.apply_fields(items)
 
     def save(self):
         """校验并将当前配置写入磁盘。"""
-        if self._config is None:
-            raise RuntimeError("Config not loaded, cannot save.")
-        self._raise_if_invalid(self._config)
-        self._store.write(self._name, self._config)
-        if self._bus:
-            self._bus.configChanged.emit()
-        logger.info("Configuration '%s' saved successfully.", self._name)
+        self._manager.save()
+        logger.info("Configuration '%s' saved successfully.", self._manager.name)
 
     def collect_issues(self, config: KaaConfig | None = None) -> list[ConfigIssue]:
         """返回业务规则校验问题列表（不抛异常）。
@@ -146,14 +118,8 @@ class ConfigService:
         :param config: 待校验对象；为 None 时校验 live config。
         :return: ConfigIssue 列表，为空表示无问题。
         """
-        return validate_profile_config(config or self._config)
+        return self._manager.collect_issues(config)
 
     def validate(self, config: KaaConfig | None = None) -> None:
         """校验给定对象（默认 live config）；存在 error 级问题时抛 ConfigValidationError。"""
-        self._raise_if_invalid(config or self._config)
-
-    def _raise_if_invalid(self, config: KaaConfig) -> None:
-        """若存在 error 级校验问题，聚合消息抛出 ConfigValidationError。"""
-        errors = [i for i in validate_profile_config(config) if i.severity == 'error']
-        if errors:
-            raise ConfigValidationError(errors)
+        self._manager.validate(config)

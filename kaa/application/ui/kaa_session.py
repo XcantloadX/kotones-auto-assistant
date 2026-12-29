@@ -46,6 +46,7 @@ class KaaSession:
         if self._initialized:
             return
 
+        from kaa.config.manager import ConfigManager
         from kaa.main.kaa import Kaa
         from kaa.application.services.config_service import ConfigService
         from kaa.application.services.task_service import TaskService
@@ -54,8 +55,11 @@ class KaaSession:
         from kaa.application.services.feedback_service import FeedbackService
         from kaa.application.services.instant_service import InstantService
 
-        self._kaa = Kaa(self._store, profile_name=self._profile_name)
-        self._config_service = ConfigService(name=self._profile_name, store=self._store)
+        # ConfigManager 是该 profile 配置的唯一所有者；Kaa 与 ConfigService
+        # 都引用它，不再各自持有独立的配置副本。
+        manager = ConfigManager(self._profile_name, self._store)
+        self._kaa = Kaa(self._store, profile_name=self._profile_name, config_manager=manager)
+        self._config_service = ConfigService(manager)
         self._task_service = TaskService(self._kaa)
         self._produce_solution_service = ProduceSolutionService()
         self._update_service = UpdateService()

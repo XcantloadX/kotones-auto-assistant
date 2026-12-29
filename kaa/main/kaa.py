@@ -33,6 +33,7 @@ from kotonebot.primitives.geometry import Size
 
 
 if TYPE_CHECKING:
+    from kaa.config.manager import ConfigManager
     from kaa.util.screen_recorder import ScreenRecorder
 
 
@@ -284,19 +285,24 @@ class Kaa:
 
     :param store: 配置 store，由应用入口创建后注入。
     :param profile_name: 指定 profile 名称。传入时跳过配置发现，直接使用该 profile。
+    :param config_manager: 已存在的配置管理器（单一所有权）。传入时 Kaa 不再
+        自行读盘；为 None 时（CLI 独立使用）内部创建一个。
     """
     def __init__(
         self,
         store: ProfileStore[KaaConfig, KaaSharedSettings],
         profile_name: str | None = None,
+        config_manager: 'ConfigManager | None' = None,
     ):
         self._store = store
         self._profile_name = profile_name
 
-        if profile_name is None:
-            self._init_config()
+        if config_manager is not None:
+            self._config_manager = config_manager
+            if profile_name is None:
+                self._profile_name = config_manager.name
         else:
-            self._config = store.read(profile_name, not_exist='create')
+            self._init_config()
 
         self.version = importlib.metadata.version('ksaa')
 
@@ -313,7 +319,8 @@ class Kaa:
         self.runner = TaskRunner(self._create_device)
 
     def _init_config(self) -> None:
-        """从磁盘加载当前 profile 并注入运行时上下文。"""
+        """发现 profile 并创建 ConfigManager（单一所有权），注入运行时上下文。"""
+        from kaa.config.manager import ConfigManager  # noqa: PLC0415
         from kaa.kaa_context import init  # noqa: PLC0415
 
         shared = self._store.read_shared()
@@ -325,9 +332,9 @@ class Kaa:
             shared.profiles.last_used = name
             self._store.write_shared(shared)
 
-        self._config = self._store.read(name, not_exist='create')
         self._profile_name = name
-        init(self._config, name, self._store)
+        self._config_manager = ConfigManager(name, self._store)
+        init(self._config_manager.get_config(), name, self._store)
         logger.info("Loaded profile '%s'", name)
 
     def _create_device(self) -> Device:
@@ -400,8 +407,17 @@ class Kaa:
 
     @property
     def config(self) -> KaaConfig:
-        """当前 profile 的配置。"""
-        return self._config
+        """当前 profile 的 live 配置。
+
+        仅适合 UI 展示等实时读取场景。运行链路应使用
+        ``config_manager.snapshot()`` 固化的快照。
+        """
+        return self._config_manager.get_config()
+
+    @property
+    def config_manager(self) -> 'ConfigManager':
+        """当前 profile 的配置管理器（配置唯一所有者）。"""
+        return self._config_manager
 
     @property
     def store(self) -> ProfileStore[KaaConfig, KaaSharedSettings]:
@@ -412,13 +428,6 @@ class Kaa:
     def is_running(self) -> bool:
         """当前是否有正在执行的运行。"""
         return self._active_handle is not None and self._active_handle.is_running
-
-    def _refresh_config(self) -> KaaConfig:
-        """每次运行前重新读取 profile 配置，避免运行期配置漂移。"""
-        assert self._profile_name is not None, \
-            "Kaa not initialized. Call with a profile_name or ensure _init_config() has been called."
-        self._config = self._store.read(self._profile_name)
-        return self._config
 
     def _make_hooks(self, config: KaaConfig, profile_name: str) -> RunHooks:
         """把 kaa 特有的 Sentry、UI 事件与结束动作映射为只读观察者。"""
@@ -478,17 +487,23 @@ class Kaa:
         )
 
     def make_request(self, tasks: Iterable[TaskSpec]) -> RunRequest:
-        """为指定任务构造运行请求，供外部调度器直接交给 runner。"""
-        return self._make_request(tasks, self._refresh_config(), self._profile_name or '')
+        """为指定任务构造运行请求，供外部调度器直接交给 runner。
+
+        使用当前配置的快照，运行期间 UI 修改不影响本次运行。
+        """
+        return self._make_request(tasks, self._snapshot(), self._profile_name or '')
 
     def run_all(self) -> RunOutcome:
         """阻塞运行当前配置下启用的任务。"""
-        config = self._refresh_config()
-        return self.run(self.catalog.resolve(config), config=config)
+        return self.start_all().wait()
 
     def start_all(self) -> RunHandle:
-        """异步运行当前配置下启用的任务。"""
-        config = self._refresh_config()
+        """异步运行当前配置下启用的任务。
+
+        先固化配置快照，再用快照解析任务列表，保证任务解析与任务执行
+        使用同一份配置（修复"改选项后第一次启动仍用旧配置"的时序问题）。
+        """
+        config = self._snapshot()
         return self.start(self.catalog.resolve(config), config=config)
 
     def run(self, tasks: Iterable[TaskSpec], *, config: KaaConfig | None = None) -> RunOutcome:
@@ -499,15 +514,20 @@ class Kaa:
         """异步运行指定任务。
 
         :param tasks: 有序任务序列。
-        :param config: 已读取的配置；为 None 时重新读取。
+        :param config: 运行期使用的配置快照；为 None 时从当前 live 配置固化。
+            本次运行全程使用该快照，不受运行期间 UI 修改影响。
         :returns: 可控制、可等待的运行句柄。
         """
         if config is None:
-            config = self._refresh_config()
+            config = self._snapshot()
         assert self._profile_name is not None
         handle = self.runner.start(self._make_request(tasks, config, self._profile_name))
         self._active_handle = handle
         return handle
+
+    def _snapshot(self) -> KaaConfig:
+        """固化当前 live 配置为运行快照。"""
+        return self._config_manager.snapshot()
 
     def stop(self) -> None:
         """请求当前运行中断。"""
