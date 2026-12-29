@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import parse_qsl
 
-from kaa.dmm.session import DgpSession
+from kaa.dmm.session import DgpSession, MAX_RETRIES, RETRY_INTERVAL
 
 logger = logging.getLogger(__name__)
 
@@ -98,10 +98,20 @@ class UpdateProgress:
             self._last_bytes = 0
         self._emit(force=True)
 
-    def add(self, size: int) -> None:
+    def add(self, size: int, count_speed: bool = True) -> None:
+        """累计完成字节。
+
+        :param count_speed: False 时只推进进度而不计入速度计算
+            （用于断点续传补记的已有字节，避免瞬时速度虚高）。
+        """
         with self.lock:
             self.done += size
-            self._tick(self.done)
+            if count_speed:
+                self._tick(self.done)
+            else:
+                # 仅同步速度基线, 不产生瞬时速度
+                self._last_bytes = self.done
+                self._last_t = time.monotonic()
         self._emit()
 
     def read(self) -> tuple[UpdatePhase, int, int]:
@@ -129,7 +139,7 @@ class UpdateProgress:
 
     def _payload(self) -> dict:
         """构造进度 dict（需持锁调用）。"""
-        percent = round(self.done / self.total * 100, 1) if self.total else 0.0
+        percent = round(min(100.0, self.done / self.total * 100), 1) if self.total else 0.0
         return {
             'phase': self.phase.value,
             'percent': percent,
@@ -271,14 +281,52 @@ class GameFiles:
         def save(file: GameFile) -> None:
             path = file.path(directory)
             path.parent.mkdir(parents=True, exist_ok=True)
-            with self.session.get(f'{self.domain}/{file.url_path}', params=self.signature, stream=True) as res:
-                res.raise_for_status()
-                with open(path, 'wb') as f:
-                    for chunk in res.iter_content(GameFile.CHUNK_SIZE):
-                        data = cast(bytes, chunk)
-                        f.write(data)
-                        progress.add(len(data))
-            file.mark(directory)
+            # counted: 本文件已向 progress 上报过的字节数, 用于跨重试去重
+            counted = 0
+            for attempt in range(1, MAX_RETRIES + 1):
+                try:
+                    # 断点续传: 从本地已有部分文件的大小处继续下载
+                    downloaded = path.stat().st_size if path.exists() else 0
+                    headers = {'Range': f'bytes={downloaded}-'} if downloaded > 0 else {}
+                    with self.session.get(f'{self.domain}/{file.url_path}',
+                                          params=self.signature, stream=True, headers=headers) as res:
+                        if downloaded > 0 and res.status_code == 206:
+                            # 续传: 服务端从断点开始返回剩余内容
+                            res.raise_for_status()
+                            append = True
+                        else:
+                            # 服务端不支持 Range (返回 200 全量) 或全新下载
+                            res.raise_for_status()
+                            append = False
+                            counted = 0
+                        if downloaded > counted:
+                            progress.add(downloaded - counted, count_speed=False)
+                            counted = downloaded
+                        elif downloaded < counted:
+                            counted = downloaded
+                        mode = 'ab' if append and downloaded > 0 else 'wb'
+                        with open(path, mode) as f:
+                            for chunk in res.iter_content(GameFile.CHUNK_SIZE):
+                                data = cast(bytes, chunk)
+                                f.write(data)
+                                progress.add(len(data))
+                                counted += len(data)
+                    # 下载完成后重新完整校验一次 MD5, 防止传输损坏。
+                    # 校验失败时删除文件, 重试将从头完整下载。
+                    if file.check_hash and not file.is_intact(directory):
+                        logger.warning('Downloaded file failed MD5 check: %s, discarding.', file.local_path)
+                        path.unlink(missing_ok=True)
+                        counted = 0
+                        raise IOError(f'Downloaded file failed MD5 check: {file.local_path}')
+                    file.mark(directory)
+                    return
+                except Exception as e:
+                    if attempt == MAX_RETRIES:
+                        logger.error('Download %s failed after %d attempts.', file.url_path, MAX_RETRIES)
+                        raise
+                    logger.warning('Download %s failed (attempt %d/%d): %s, retrying in %ss...',
+                                   file.url_path, attempt, MAX_RETRIES, e, RETRY_INTERVAL)
+                    time.sleep(RETRY_INTERVAL)
 
         progress.start(UpdatePhase.DOWNLOAD, sum(x.size for x in files))
         for _ in self.each(save, self.download_order(files), self.session.MAX_CONNECTIONS):

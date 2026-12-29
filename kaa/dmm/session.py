@@ -14,6 +14,7 @@ import logging
 import random
 import time
 import typing
+from collections.abc import Callable
 from typing import Any
 
 import requests
@@ -31,6 +32,9 @@ _UPDATE_FEED_URL = 'https://dlapp-dmmgameplayer.games.dmm.com/latest.yml'
 _DGP5_VERSION_FALLBACK = '5.5.30'
 _ELECTRON_VERSION = '45.3.3'
 _VERSION_TTL_SECONDS = 24 * 60 * 60
+# 网络请求重试次数与间隔（秒）。最多重试 5 次，每次间隔 2s。
+MAX_RETRIES = 5
+RETRY_INTERVAL = 2.0
 
 _version_cache: tuple[float, str] | None = None
 """(获取时间, 版本号) 的进程内缓存。"""
@@ -42,20 +46,53 @@ def get_client_version() -> str:
     now = time.monotonic()
     if _version_cache is not None and now - _version_cache[0] < _VERSION_TTL_SECONDS:
         return _version_cache[1]
-    try:
-        res = requests.get(_UPDATE_FEED_URL, timeout=10)
-        res.raise_for_status()
-        for line in res.text.splitlines():
-            if line.startswith('version:'):
-                version = line.split(':', 1)[1].strip()
-                if version:
-                    logger.info('Fetched DGP5 client version: %s', version)
-                    _version_cache = (now, version)
-                    return version
-        logger.warning('latest.yml has no "version" field, using fallback.')
-    except Exception as e:  # noqa: BLE001 网络失败时降级到内置常量
-        logger.warning('Failed to fetch DGP5 client version (%s), using fallback %s.', e, _DGP5_VERSION_FALLBACK)
+    last_exc: Exception | None = None
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            res = requests.get(_UPDATE_FEED_URL, timeout=10)
+            res.raise_for_status()
+            for line in res.text.splitlines():
+                if line.startswith('version:'):
+                    version = line.split(':', 1)[1].strip()
+                    if version:
+                        logger.info('Fetched DGP5 client version: %s', version)
+                        _version_cache = (now, version)
+                        return version
+            logger.warning('latest.yml has no "version" field, using fallback.')
+            return _DGP5_VERSION_FALLBACK
+        except Exception as e:  # noqa: BLE001 网络失败时重试, 最终降级到内置常量
+            last_exc = e
+            if attempt == MAX_RETRIES:
+                logger.warning('Failed to fetch DGP5 client version after %d attempts (%s), using fallback %s.',
+                               MAX_RETRIES, e, _DGP5_VERSION_FALLBACK)
+                break
+            logger.warning('Failed to fetch DGP5 client version (attempt %d/%d): %s, retrying in %ss...',
+                           attempt, MAX_RETRIES, e, RETRY_INTERVAL)
+            time.sleep(RETRY_INTERVAL)
+    assert last_exc is not None
     return _DGP5_VERSION_FALLBACK
+
+
+def _retry(fn: Callable[[], requests.Response], desc: str) -> requests.Response:
+    """执行请求并在 requests.RequestException 时重试。
+
+    最多重试 :data:`MAX_RETRIES` 次, 每次间隔 :data:`RETRY_INTERVAL` 秒。
+    注意: 流式下载 (stream=True) 的中途断开发生在响应体读取阶段,
+    不经过本函数, 由调用方 (kaa.dmm.update) 自行重试并断点续传。
+    """
+    last_exc: Exception | None = None
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            return fn()
+        except requests.RequestException as e:
+            last_exc = e
+            if attempt == MAX_RETRIES:
+                logger.error('Request %s failed after %d attempts.', desc, MAX_RETRIES)
+                raise
+            logger.warning('Request %s failed (attempt %d/%d): %s, retrying in %ss...',
+                           desc, attempt, MAX_RETRIES, e, RETRY_INTERVAL)
+            time.sleep(RETRY_INTERVAL)
+    raise cast(Exception, last_exc)
 
 
 class DgpSessionUtils:
@@ -136,16 +173,28 @@ class DgpSession:
         return headers
 
     def get(self, url: str, params: Any = None, **kwargs: Any) -> requests.Response:
-        return self.session.get(url, headers=self.HEADERS, params=params, **kwargs)
+        headers = self.HEADERS | (kwargs.pop('headers', None) or {})
+        return self._do(lambda: self.session.get(url, headers=headers, params=params, **kwargs))
 
     def post(self, url: str, json: Any = None, **kwargs: Any) -> requests.Response:
-        return self.session.post(url, headers=self.HEADERS, json=json, **kwargs)
+        headers = self.HEADERS | (kwargs.pop('headers', None) or {})
+        return self._do(lambda: self.session.post(url, headers=headers, json=json, **kwargs))
 
     def get_dgp(self, url: str, params: Any = None, **kwargs: Any) -> requests.Response:
-        return self.session.get(url, headers=self.get_headers(), params=params, **kwargs)
+        headers = self.get_headers() | (kwargs.pop('headers', None) or {})
+        return self._do(lambda: self.session.get(url, headers=headers, params=params, **kwargs))
 
     def post_dgp(self, url: str, json: Any = None, **kwargs: Any) -> requests.Response:
-        return self.session.post(url, headers=self.get_headers(), json=json, **kwargs)
+        headers = self.get_headers() | (kwargs.pop('headers', None) or {})
+        return self._do(lambda: self.session.post(url, headers=headers, json=json, **kwargs))
+
+    def _do(self, fn: Callable[[], requests.Response]) -> requests.Response:
+        """执行请求, 建立连接阶段失败时自动重试。
+
+        流式下载响应体读取阶段的断开不在此处重试,
+        由下载方 (kaa.dmm.update) 负责重试与断点续传。
+        """
+        return _retry(fn, 'DMM API request')
 
     def post_device_dgp(self, url: str, json: Any = None, **kwargs: Any) -> requests.Response:
         return self.post_dgp(url, json=(json or {}) | self.DGP5_DEVICE_PARAMS, **kwargs)

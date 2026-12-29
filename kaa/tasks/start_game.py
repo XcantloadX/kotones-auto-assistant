@@ -234,11 +234,7 @@ def windows_launch():
     
     if conf().dmm.launch_method == 'assistant':
         logger.info('Starting game via assistant (DMM API) ...')
-        try:
-            start_windows_assistant()
-        except DmmGameLaunchError:
-            logger.exception('Assistant launch failed, fallback to DMM launcher...')
-            os.startfile('dmmgameplayer://play/GCL/gakumas/cl/win')
+        start_windows_assistant()
     else:
         logger.info('Starting game via DMM launcher...')
         os.startfile('dmmgameplayer://play/GCL/gakumas/cl/win')
