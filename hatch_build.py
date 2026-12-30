@@ -23,6 +23,11 @@ from pyproject_hooks import BuildBackendHookCaller
 
 class Hook(BuildHookInterface):
     def initialize(self, version: str, build_data: dict) -> None:
+        # 仅非 editable wheel 才打包 kotonebot，避免开发环境下实体副本遮蔽 editable 的 vendor/kotonebot
+        if version != 'editable':
+            force_include = build_data.setdefault('force_include', {})
+            force_include['vendor/kotonebot/kotonebot'] = 'kotonebot'
+
         if os.environ.get('KAA_BUILD_DEVTOOLS') != '1':
             self.app.display_info('skip devtools frontend build (KAA_BUILD_DEVTOOLS != 1)')
             return
