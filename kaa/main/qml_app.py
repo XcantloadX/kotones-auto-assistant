@@ -22,6 +22,7 @@ from kaa.util.progress import ProgressAggregator
 from PySide6.QtGui import QColor, QFont, QIcon, QPalette
 from PySide6.QtWidgets import QApplication
 from PySide6.QtQuickControls2 import QQuickStyle
+from kotonebot.app.ui.qt.modal import ModalButton
 
 logger = logging.getLogger(__name__)
 
@@ -441,10 +442,10 @@ def build_shell(store):
     })
 
     bridge.showChangelogDialog.connect(
-        lambda title, content: shell.modal.show(
-            title,
+        lambda version, content: shell.modal.show(
+            f"更新日志（v{version}）",
             content,
-            [{'text': shell.texts.resolve('ui.ok'), 'value': 'ok'}],
+            buttons=[ModalButton(shell.texts.resolve('ui.ok'), 'ok', highlighted=True)],
         )
     )
     bridge.showMigrationDialog.connect(
