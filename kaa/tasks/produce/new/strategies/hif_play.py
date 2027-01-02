@@ -5,22 +5,89 @@
 （`bandai` / `expert`）完成各轮演出，以获取高评价、活动 Pt 与福引券。
 """
 
-from typing import TYPE_CHECKING
+import re
+from typing import TYPE_CHECKING, Literal
 from typing_extensions import override
 
 from kotonebot import logging, sleep, device, Loop, ocr, contains
 from kotonebot.errors import UnrecoverableError
+from kotonebot.primitives import Rect
 
 from kaa.tasks import R
 from kaa.tasks.common import skip
 from kaa.config.const import ProduceAction
-from kaa.kaa_context import produce_solution
+from kaa.db.auto_eval import get_idol_stat_priority
+from kaa.kaa_context import produce_session, produce_solution
 from kaa.tasks.produce.shared.cards import CardDetectResult, do_cards
 from kaa.tasks.produce.shared.common import use_strict_card_detection
 from kaa.tasks.produce.new.play_cards.expert_strategy import ExpertSystemStrategy
 
 from .base import HifProduceStrategy
-from .standard import StandardStrategy, _build_battle_strategy, _matches
+from .standard import StandardStrategy, _build_battle_strategy, _lesson_to_sp, _matches
+
+StatKey = Literal['vocal', 'dance', 'visual']
+
+# Action-select screen live stat bonus percentage pill boxes (720x1280 logical space)
+_BONUS_PCT_BOXES: dict[StatKey, Rect] = {
+    'vocal': Rect(165, 745, 110, 38),
+    'dance': Rect(305, 745, 110, 38),
+    'visual': Rect(445, 745, 110, 38),
+}
+
+_STAT_TO_SP: dict[StatKey, ProduceAction] = {
+    'vocal': ProduceAction.VOCAL_SP,
+    'dance': ProduceAction.DANCE_SP,
+    'visual': ProduceAction.VISUAL_SP,
+}
+
+_STAT_TO_LESSON: dict[StatKey, ProduceAction] = {
+    'vocal': ProduceAction.VOCAL,
+    'dance': ProduceAction.DANCE,
+    'visual': ProduceAction.VISUAL,
+}
+
+_STAT_TO_STUDY_HIF: dict[StatKey, ProduceAction] = {
+    'vocal': ProduceAction.STUDY_VOCAL_HIF,
+    'dance': ProduceAction.STUDY_DANCE_HIF,
+    'visual': ProduceAction.STUDY_VISUAL_HIF,
+}
+
+
+def _read_live_stat_bonus_order() -> tuple[StatKey, StatKey, StatKey] | None:
+    """Read live Vo/Da/Vi bonus percentages (e.g. 10.0% / 39.4% / 29.4%) on ACTION_SELECT."""
+    parsed: dict[StatKey, float] = {}
+    for stat, box in _BONUS_PCT_BOXES.items():
+        try:
+            texts = ocr.ocr(rect=box, lang='en', only_rec=True)
+            joined = ' '.join(t.text for t in texts).replace(':', '.')
+            m = re.search(r'(\d+(?:\.\d+)?)\s*%?', joined)
+            if m:
+                val = float(m.group(1))
+                # Guard against OCR dropping decimal point (e.g. 394 instead of 39.4)
+                if val > 100.0:
+                    val /= 10.0
+                parsed[stat] = val
+        except Exception:
+            continue
+    if len(parsed) < 2:
+        return None
+    ordered = sorted(
+        ('vocal', 'dance', 'visual'),
+        key=lambda s: parsed.get(s, -1.0),
+        reverse=True,
+    )
+    logger.info('HIF live stat bonus order: %s (parsed=%s)', ordered, parsed)
+    return (ordered[0], ordered[1], ordered[2])  # type: ignore[return-value]
+
+
+def _resolve_stat_order() -> tuple[StatKey, StatKey, StatKey]:
+    """Order Vo/Da/Vi by live equipped bonus % (falling back to IdolCard growth rates)."""
+    live = _read_live_stat_bonus_order()
+    if live is not None:
+        return live
+    sess = produce_session()
+    skin_id = sess.idol_card if sess is not None else None
+    return get_idol_stat_priority(skin_id)
 
 if TYPE_CHECKING:
     from ..page import (
@@ -74,12 +141,44 @@ class HifPlayStrategy(StandardStrategy, HifProduceStrategy):
                 sleep(1)
                 return
 
+            stat_order = _resolve_stat_order()
+            primary_stats = set(stat_order[:2])
+
             # 1. 优先 SP 课程（除非老师明确推荐休息）
+            #    按当前编成实测三维加成%（回退偶像成长率）排序，绝不把高加成主属性 SP 让给低加成弃属性！
             if produce_solution().data.prefer_lesson_ap and ctx.has_sp_lesson():
                 if recommend == ProduceAction.REST and ProduceAction.REST in availables:
                     ctx.commit(ProduceAction.REST)
                     return
-                for sp in (ProduceAction.VISUAL_SP, ProduceAction.VOCAL_SP, ProduceAction.DANCE_SP):
+
+                # 1a. 若老师推荐的是前二主属性且该属性出 SP，直接跟进
+                rec_sp = _lesson_to_sp(recommend)
+                if rec_sp is not None and rec_sp in availables:
+                    rec_stat = next((s for s, a in _STAT_TO_SP.items() if a == rec_sp), None)
+                    if rec_stat in primary_stats:
+                        ctx.commit(rec_sp)
+                        return
+
+                # 1b. 否则按主副属性加成从高到低选未溢出的 SP 课
+                metrics_by_lesson: dict[ProduceAction, tuple[int, int]] = {}
+                try:
+                    for m in ctx.fetch_perf_metrics():
+                        if m.max > 0:
+                            metrics_by_lesson[m.lesson] = (m.current, m.max)
+                except Exception:
+                    pass
+
+                for stat in stat_order:
+                    sp = _STAT_TO_SP[stat]
+                    if sp not in availables:
+                        continue
+                    cur, mx = metrics_by_lesson.get(_STAT_TO_LESSON[stat], (0, 3000))
+                    if mx <= 0 or (cur / mx) < 0.85:
+                        ctx.commit(sp)
+                        return
+
+                for stat in stat_order:
+                    sp = _STAT_TO_SP[stat]
                     if sp in availables:
                         ctx.commit(sp)
                         return
@@ -91,25 +190,18 @@ class HifPlayStrategy(StandardStrategy, HifProduceStrategy):
                         ctx.commit(available)
                         return
 
-            # 3. 按配置的行动优先级执行
-            configured_actions = list(produce_solution().data.actions_order)
-            # 补充 HIF 专属兜底顺序（避免默认配置缺少 GIFT / STUDY_*_HIF）
-            fallback_hif_orders = [
-                ProduceAction.VISUAL_SP,
-                ProduceAction.VOCAL_SP,
-                ProduceAction.DANCE_SP,
-                ProduceAction.VISUAL,
-                ProduceAction.VOCAL,
-                ProduceAction.DANCE,
-                ProduceAction.STUDY_VISUAL_HIF,
-                ProduceAction.STUDY_VOCAL_HIF,
-                ProduceAction.STUDY_DANCE_HIF,
+            # 3. 按当前偶像主副属性动态优先级 + 配置兜底顺序执行
+            dynamic_hif_orders = [
+                *(_STAT_TO_SP[s] for s in stat_order),
+                *(_STAT_TO_LESSON[s] for s in stat_order),
+                *(_STAT_TO_STUDY_HIF[s] for s in stat_order),
                 ProduceAction.GIFT,
                 ProduceAction.OUTING,
                 ProduceAction.CONSULT,
                 ProduceAction.REST,
             ]
-            for ac in configured_actions + fallback_hif_orders:
+            configured_actions = list(produce_solution().data.actions_order)
+            for ac in dynamic_hif_orders + configured_actions:
                 if ac == ProduceAction.RECOMMENDED:
                     continue
                 for available in availables:

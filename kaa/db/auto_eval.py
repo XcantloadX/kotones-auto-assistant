@@ -13,6 +13,7 @@ Loads and caches:
 from dataclasses import dataclass
 from functools import lru_cache
 import logging
+from typing import Literal
 
 from ._util import parse_id_list, parse_json_list, register_cache_clear, row_dict
 from .constants import ProduceExamEffectType
@@ -466,6 +467,41 @@ def get_drink_effects(drink_id: str) -> tuple[ProduceExamEffect, ...]:
     return _drink_effects_map().get(drink_id, ())
 
 
+@lru_cache(maxsize=64)
+def get_idol_stat_priority(
+    skin_id: str | None,
+) -> tuple[Literal['vocal', 'dance', 'visual'], Literal['vocal', 'dance', 'visual'], Literal['vocal', 'dance', 'visual']]:
+    """Return ('vocal'|'dance'|'visual') ordered highest-to-lowest by IdolCard growth rate."""
+    default: tuple[Literal['vocal', 'dance', 'visual'], Literal['vocal', 'dance', 'visual'], Literal['vocal', 'dance', 'visual']] = (
+        'dance',
+        'visual',
+        'vocal',
+    )
+    if not skin_id:
+        return default
+    try:
+        rows = select_many(
+            'SELECT IC.produceVocalGrowthRatePermil, IC.produceDanceGrowthRatePermil, '
+            'IC.produceVisualGrowthRatePermil, IC.produceVocal, IC.produceDance, IC.produceVisual '
+            'FROM IdolCard IC '
+            'JOIN IdolCardSkin ICS ON IC.id = ICS.idolCardId '
+            'WHERE ICS.id = ?',
+            skin_id,
+        )
+    except Exception:
+        return default
+    if not rows:
+        return default
+    r = rows[0]
+    scored: list[tuple[tuple[int, int], Literal['vocal', 'dance', 'visual']]] = [
+        ((int(r['produceVocalGrowthRatePermil'] or 0), int(r['produceVocal'] or 0)), 'vocal'),
+        ((int(r['produceDanceGrowthRatePermil'] or 0), int(r['produceDance'] or 0)), 'dance'),
+        ((int(r['produceVisualGrowthRatePermil'] or 0), int(r['produceVisual'] or 0)), 'visual'),
+    ]
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return (scored[0][1], scored[1][1], scored[2][1])
+
+
 def clear_auto_eval_caches() -> None:
     _auto_eval_map.cache_clear()
     _card_override_map.cache_clear()
@@ -477,6 +513,7 @@ def clear_auto_eval_caches() -> None:
     _card_category_map.cache_clear()
     _card_search_map.cache_clear()
     get_idol_pitem_triggers.cache_clear()
+    get_idol_stat_priority.cache_clear()
     _drink_effects_map.cache_clear()
 
 
