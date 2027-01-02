@@ -59,9 +59,8 @@ class ExpertSystemStrategy(AbstractBattleStrategy):
         stamina = _default(ctx.fetch_stamina(), 20)
         remaining_turns = _default(ctx.fetch_remaining_turns(), 10)
         low_stamina = (stamina / 20) < 0.3
-        turn_ratio = (10 - remaining_turns) / 10
-        late_stage = turn_ratio < 0.3 # 是否回合后期
-        early_stage = turn_ratio > 0.6 # 是否回合前期
+        late_stage = remaining_turns <= 3  # 回合后期（最后3回合集中输出）
+        early_stage = remaining_turns >= 6  # 回合前期（优先叠buff/元气）
         logger.debug(
             'Info: stamina=%.2f, remaining_turns=%d,'
             'stage_type=%s',

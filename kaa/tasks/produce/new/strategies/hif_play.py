@@ -17,6 +17,7 @@ from kaa.config.const import ProduceAction
 from kaa.kaa_context import produce_solution
 from kaa.tasks.produce.shared.cards import CardDetectResult, do_cards
 from kaa.tasks.produce.shared.common import use_strict_card_detection
+from kaa.tasks.produce.new.play_cards.expert_strategy import ExpertSystemStrategy
 
 from .base import HifProduceStrategy
 from .standard import StandardStrategy, _build_battle_strategy, _matches
@@ -167,11 +168,12 @@ class HifPlayStrategy(StandardStrategy, HifProduceStrategy):
                 and R.Common.ButtonNext.find()
             )
 
+        # HIF 剧本（选拔赛/正赛）游戏内无万代黄框推荐卡提示，强制使用 ExpertSystemStrategy 打牌
         do_cards(
             True,
             threshold_predicate,
             end_predicate,
-            battle_strategy=_build_battle_strategy(threshold_predicate),
+            battle_strategy=ExpertSystemStrategy(),
         )
 
         # 推进至中场休息或结算页面（由 ProduceController 接管后续 HIF_ROUND_INTERVAL / PRODUCE_END）

@@ -10,7 +10,7 @@ from kaa.kaa_context import produce_session
 from kotonebot.primitives import Rect
 from kotonebot.core import BoundPrefab, GameObject, AnyOf, Prefab
 from kotonebot.errors import UnrecoverableError
-from kotonebot import logging, device, sleep, Countdown, Loop, cropped, ocr
+from kotonebot import logging, device, sleep, Countdown, Loop, cropped, ocr, contains
 
 from kaa.tasks import R
 from kaa.tasks.common import skip
@@ -271,7 +271,9 @@ class _SceneCheckMixin:
         if AnyOf[
             R.InProduce.TextExamRankSmallFirst,
             R.InProduce.TextExamRankLargeFirst,
-        ].exists():
+        ].exists() or (
+            ocr.find(contains('残りターン'), rect=R.InProduce.BoxExamTop) is not None
+        ):
             return Scene(SceneType.EXAM)
 
         return None
