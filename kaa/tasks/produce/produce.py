@@ -181,10 +181,24 @@ def do_produce(
     if not at_home():
         from kaa.tasks.produce.new.page import ProducePage
         from kaa.tasks.produce.new.consts import SceneType
+        from kaa.tasks.common import skip
 
-        device.screenshot()
-        in_produce_scene = ProducePage().check_scene()
-        if in_produce_scene is not None and in_produce_scene.type != SceneType.LOADING:
+        in_produce_scene = None
+        probe_cd = Countdown(sec=5).start()
+        for _ in Loop(interval=0.5):
+            if at_home():
+                break
+            device.screenshot()
+            cand = ProducePage().check_scene()
+            if cand is not None and cand.type != SceneType.LOADING:
+                in_produce_scene = cand
+                break
+            if R.Common.ButtonHome.exists() or R.Common.ButtonToolbarHome.exists():
+                break
+            skip()
+            if probe_cd.expired():
+                break
+        if in_produce_scene is not None:
             logger.info(
                 'Already inside active produce (scene=%s). Resuming directly in-place!',
                 in_produce_scene.type.name,
@@ -212,7 +226,8 @@ def do_produce(
             finally:
                 clear_produce_session()
             return True
-        goto_home()
+        if not at_home():
+            goto_home()
 
     device.screenshot()
     # 点击培育按钮，然后判断是新开还是再开培育
