@@ -190,27 +190,36 @@ class StandardStrategy(ProduceStrategy):
             def _draft_key(opt):
                 if opt.card is None:
                     return (9999, 0.0)
-                if opt.card._id in pitem_card_ids:
-                    tier = -1
+                is_pitem = opt.card._id in pitem_card_ids
+                if is_pitem:
+                    base_tier = -1
                 elif deck is not None:
-                    tier = deck.query_priority(opt.card)
+                    base_tier = deck.query_priority(opt.card)
                 else:
-                    tier = 999
+                    base_tier = 999
                 # Break ties within the same tier (and rank unlisted 2026-2027 cards) with V2 draft value
-                v2_val = evaluate_card_for_draft(opt.card, archetype=archetype, skin_id=skin_id)
-                return (tier, -v2_val)
+                base_val = evaluate_card_for_draft(opt.card, archetype=archetype, skin_id=skin_id)
+                adj_tier, adj_val = session.adjust_draft_priority(
+                    opt.card,
+                    base_tier=base_tier,
+                    base_score=base_val,
+                    is_pitem_trigger=is_pitem,
+                )
+                return (adj_tier, -adj_val)
 
             ranked = sorted(cards, key=_draft_key)
             best = ranked[0]
             best_tier, neg_val = _draft_key(best)
             if best.card is not None and (best_tier < 999 or -neg_val > 2500.0):
                 logger.info(
-                    'Selecting card %s (%s, tier=%d, draft_score=%.1f).',
+                    'Selecting card %s (%s, adj_tier=%d, adj_score=%.1f, owned=%d).',
                     best.card._id,
                     best.card.name,
                     best_tier,
                     -neg_val,
+                    session.drafted_card_counts.get(best.card._id, 0),
                 )
+                session.record_acquired_card(best.card)
                 ctx.commit(best)
                 return
 
@@ -219,6 +228,8 @@ class StandardStrategy(ProduceStrategy):
             id = recommend.card._id if recommend.card else 'unknown'
             name = recommend.card.name if recommend.card else 'unknown'
             logger.info('Selecting recommended card %s (%s).', id, name)
+            if session is not None and recommend.card is not None:
+                session.record_acquired_card(recommend.card)
             ctx.commit(recommend)
         else:
             if cards:
@@ -226,6 +237,8 @@ class StandardStrategy(ProduceStrategy):
                 id = card.card._id if card.card else 'unknown'
                 name = card.card.name if card.card else 'unknown'
                 logger.info('Selecting card #1 %s (%s) by default.', id, name)
+                if session is not None and card.card is not None:
+                    session.record_acquired_card(card.card)
                 ctx.commit(card)
             else:
                 logger.warning('No cards available to select.')

@@ -81,6 +81,62 @@ def _read_live_stat_bonus_order() -> tuple[StatKey, StatKey, StatKey] | None:
     return (ordered[0], ordered[1], ordered[2])  # type: ignore[return-value]
 
 
+# Primary / Secondary stat ratio guard: once primary exceeds secondary by > 1.45x
+# (and primary >= 450), promote secondary (e.g. Visual) ahead of primary (e.g. Dance)
+# so both main & sub stats stay balanced along Bandai's high-slope exam curve!
+_PRIMARY_TO_SECONDARY_MAX_RATIO = 1.45
+_PRIMARY_MIN_FOR_RATIO_GUARD = 450
+_STAT_SATURATION_FRAC = 0.85
+
+
+def _balance_stat_order(
+    base_order: tuple[StatKey, StatKey, StatKey],
+    metrics_by_lesson: dict[ProduceAction, tuple[int, int]],
+) -> list[StatKey]:
+    """Dynamically reorder Vo/Da/Vi based on live stat ratio and cap saturation."""
+    pri, sec, ter = base_order
+    cur_pri, max_pri = metrics_by_lesson.get(_STAT_TO_LESSON[pri], (0, 3000))
+    cur_sec, max_sec = metrics_by_lesson.get(_STAT_TO_LESSON[sec], (0, 3000))
+    cur_ter, max_ter = metrics_by_lesson.get(_STAT_TO_LESSON[ter], (0, 3000))
+
+    pri_sat = max_pri > 0 and (cur_pri / max_pri) >= _STAT_SATURATION_FRAC
+    sec_sat = max_sec > 0 and (cur_sec / max_sec) >= _STAT_SATURATION_FRAC
+    ter_sat = max_ter > 0 and (cur_ter / max_ter) >= _STAT_SATURATION_FRAC
+
+    order: list[StatKey] = [pri, sec, ter]
+
+    # 1. Ratio guard: if primary/secondary > 1.45x (e.g. Da=1100 vs Vi=650 -> 1.69x)
+    #    and secondary isn't near cap, promote secondary ahead of primary!
+    if (
+        not sec_sat
+        and cur_pri >= _PRIMARY_MIN_FOR_RATIO_GUARD
+        and cur_pri > max(1, cur_sec) * _PRIMARY_TO_SECONDARY_MAX_RATIO
+    ):
+        logger.info(
+            'HIF stat-ratio guard: %s=%d / %s=%d (ratio=%.2f > %.2f) -> promoting %s!',
+            pri,
+            cur_pri,
+            sec,
+            cur_sec,
+            cur_pri / max(1, cur_sec),
+            _PRIMARY_TO_SECONDARY_MAX_RATIO,
+            sec,
+        )
+        order = [sec, pri, ter]
+
+    # 2. Push saturated (>= 85% of cap) stats behind unsaturated stats
+    unsaturated = [
+        s for s in order
+        if not (
+            (s == pri and pri_sat)
+            or (s == sec and sec_sat)
+            or (s == ter and ter_sat)
+        )
+    ]
+    saturated = [s for s in order if s not in unsaturated]
+    return unsaturated + saturated
+
+
 def _resolve_stat_order() -> tuple[StatKey, StatKey, StatKey]:
     """Order Vo/Da/Vi by live equipped bonus % (falling back to IdolCard growth rates)."""
     live = _read_live_stat_bonus_order()
@@ -142,56 +198,57 @@ class HifPlayStrategy(StandardStrategy, HifProduceStrategy):
                 sleep(1)
                 return
 
-            stat_order = _resolve_stat_order()
-            primary_stats = set(stat_order[:2])
+            base_order = _resolve_stat_order()
+            metrics_by_lesson: dict[ProduceAction, tuple[int, int]] = {}
+            try:
+                for m in ctx.fetch_perf_metrics():
+                    if m.max > 0:
+                        metrics_by_lesson[m.lesson] = (m.current, m.max)
+            except Exception:
+                pass
+
+            stat_order = _balance_stat_order(base_order, metrics_by_lesson)
+            top_stat = stat_order[0]
+            primary_stats = set(base_order[:2])
 
             # 1. 优先 SP 课程（除非老师明确推荐休息）
-            #    按当前编成实测三维加成%（回退偶像成长率）排序，绝不把高加成主属性 SP 让给低加成弃属性！
+            #    按当前实测三维加成% + 主副属性比值平衡（Da/Vi > 1.45 自动切副属性）+ 防溢出排序！
             if produce_solution().data.prefer_lesson_ap and ctx.has_sp_lesson():
                 if recommend == ProduceAction.REST and ProduceAction.REST in availables:
                     ctx.commit(ProduceAction.REST)
                     return
 
-                # 1a. 若老师推荐的是前二主属性且该属性出 SP，直接跟进
+                # 1a. 若比值未失衡且老师推荐的是前二主属性出 SP，跟进；若比值已触发切副属性则严格按平衡序选
+                ratio_flipped = stat_order[0] != base_order[0]
                 rec_sp = _lesson_to_sp(recommend)
-                if rec_sp is not None and rec_sp in availables:
+                if not ratio_flipped and rec_sp is not None and rec_sp in availables:
                     rec_stat = next((s for s, a in _STAT_TO_SP.items() if a == rec_sp), None)
                     if rec_stat in primary_stats:
                         ctx.commit(rec_sp)
                         return
 
-                # 1b. 否则按主副属性加成从高到低选未溢出的 SP 课
-                metrics_by_lesson: dict[ProduceAction, tuple[int, int]] = {}
-                try:
-                    for m in ctx.fetch_perf_metrics():
-                        if m.max > 0:
-                            metrics_by_lesson[m.lesson] = (m.current, m.max)
-                except Exception:
-                    pass
-
-                for stat in stat_order:
-                    sp = _STAT_TO_SP[stat]
-                    if sp not in availables:
-                        continue
-                    cur, mx = metrics_by_lesson.get(_STAT_TO_LESSON[stat], (0, 3000))
-                    if mx <= 0 or (cur / mx) < 0.85:
-                        ctx.commit(sp)
-                        return
-
+                # 1b. 按平衡后的属性序选 SP 课
                 for stat in stat_order:
                     sp = _STAT_TO_SP[stat]
                     if sp in availables:
                         ctx.commit(sp)
                         return
 
-            # 2. 跟随老师推荐行动
+            # 2. 跟随老师推荐行动（若当前触发主副比值失衡保护且平衡目标课存在，则优先补弱项）
+            ratio_flipped = stat_order[0] != base_order[0]
+            if ratio_flipped:
+                for candidate in (_STAT_TO_SP[top_stat], _STAT_TO_LESSON[top_stat], _STAT_TO_STUDY_HIF[top_stat]):
+                    if candidate in availables:
+                        ctx.commit(candidate)
+                        return
+
             if recommend:
                 for available in availables:
                     if _matches(recommend, available):
                         ctx.commit(available)
                         return
 
-            # 3. 按当前偶像主副属性动态优先级 + 配置兜底顺序执行
+            # 3. 按平衡后的三维动态优先级 + 配置兜底顺序执行
             dynamic_hif_orders = [
                 *(_STAT_TO_SP[s] for s in stat_order),
                 *(_STAT_TO_LESSON[s] for s in stat_order),

@@ -911,11 +911,11 @@ class ConsultContext(Context):
         Rect(534, 465, 122, 138),
     )
 
-    def _pick_consult_shop_target(self, img: np.ndarray) -> tuple[int, int] | None:
-        """Scan the 4 skill-card shop slots and pick only an on-archetype card (or None)."""
+    def _pick_consult_shop_target(self, img: np.ndarray) -> tuple[tuple[int, int], Any] | None:
+        """Scan the 4 skill-card shop slots and pick only an on-archetype card with diminishing returns."""
         session = produce_session()
         if session is None:
-            return (R.InProduce.PointConsultFirstItem.x, R.InProduce.PointConsultFirstItem.y)
+            return ((R.InProduce.PointConsultFirstItem.x, R.InProduce.PointConsultFirstItem.y), None)
 
         from kaa.db.auto_eval import get_idol_pitem_triggers
         from kaa.tasks.produce.new.play_cards.expert_strategy import evaluate_card_for_draft
@@ -927,7 +927,7 @@ class ConsultContext(Context):
         for spec in get_idol_pitem_triggers(skin_id):
             pitem_ids.update(spec.target_card_ids)
 
-        best_choice: tuple[tuple[int, float], tuple[int, int], str] | None = None
+        best_choice: tuple[tuple[int, float], tuple[int, int], Any] | None = None
         for idx, slot in enumerate(self.SHOP_CARD_SLOTS):
             crop = img[slot.y1:slot.y2, slot.x1:slot.x2]
             try:
@@ -936,24 +936,39 @@ class ConsultContext(Context):
                 card = None
             if card is None:
                 continue
-            if card._id in pitem_ids:
-                tier = -1
+            is_pitem = card._id in pitem_ids
+            if is_pitem:
+                base_tier = -1
             elif deck is not None:
-                tier = deck.query_priority(card)
+                base_tier = deck.query_priority(card)
             else:
-                tier = 999
-            score = evaluate_card_for_draft(card, archetype=archetype, skin_id=skin_id)
-            logger.info('Consult shop slot #%d: %s (tier=%d, score=%.1f)', idx, card.name, tier, score)
-            # Only buy on-archetype cards (tier <= 2 or high pure-archetype score); never pollute deck!
-            if tier <= 2 or score >= 12000.0:
-                key = (tier, -score)
+                base_tier = 999
+            base_score = evaluate_card_for_draft(card, archetype=archetype, skin_id=skin_id)
+            adj_tier, adj_score = session.adjust_draft_priority(
+                card,
+                base_tier=base_tier,
+                base_score=base_score,
+                is_pitem_trigger=is_pitem,
+            )
+            owned = session.drafted_card_counts.get(card._id, 0)
+            logger.info(
+                'Consult shop slot #%d: %s (adj_tier=%d, adj_score=%.1f, owned=%d)',
+                idx,
+                card.name,
+                adj_tier,
+                adj_score,
+                owned,
+            )
+            # Only buy on-archetype cards that are NOT already over-duplicated!
+            if (adj_tier <= 2 or adj_score >= 12000.0) and adj_score > 0.0:
+                key = (adj_tier, -adj_score)
                 if best_choice is None or key < best_choice[0]:
-                    best_choice = (key, (slot.center.x, slot.center.y), card.name)
+                    best_choice = (key, (slot.center.x, slot.center.y), card)
 
         if best_choice is not None:
-            logger.info('Consult picked on-archetype card %s at %s.', best_choice[2], best_choice[1])
-            return best_choice[1]
-        logger.info('Consult found no on-archetype shop cards; skipping purchase to preserve deck purity.')
+            logger.info('Consult picked on-archetype card %s at %s.', best_choice[2].name, best_choice[1])
+            return best_choice[1], best_choice[2]
+        logger.info('Consult found no needed on-archetype shop cards; skipping purchase to preserve deck purity.')
         return None
 
     def commit(self):
@@ -964,7 +979,9 @@ class ConsultContext(Context):
         """
         overall_cd = Countdown(sec=self.OVERALL_TIMEOUT_SEC).start()
         init_img = device.screenshot()
-        target_pt = self._pick_consult_shop_target(init_img)
+        picked = self._pick_consult_shop_target(init_img)
+        target_pt = picked[0] if picked is not None else None
+        target_card = picked[1] if picked is not None else None
         if target_pt is not None:
             device.click(target_pt[0], target_pt[1])
             sleep(0.3)
@@ -992,6 +1009,9 @@ class ConsultContext(Context):
             if dialog.yes():
                 if purchase_clicked:
                     purchase_confirmed = True
+                    sess = produce_session()
+                    if sess is not None and target_card is not None:
+                        sess.record_acquired_card(target_card)
                 continue
 
             # 点击购买按钮
