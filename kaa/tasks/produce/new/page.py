@@ -178,6 +178,11 @@ class _SceneCheckMixin:
             logger.debug("Scene detected: PRODUCE_END (select memory cover)")
             return Scene(SceneType.PRODUCE_END)
 
+        # H.I.F. 選抜試験结束后的「開始確認 / H.I.F本戦へ」页
+        if ocr.find(contains('H.I.F本戦へ'), rect=Rect(220, 1030, 280, 90)) is not None:
+            logger.debug("Scene detected: PRODUCE_END (HIF main start confirm)")
+            return Scene(SceneType.PRODUCE_END)
+
         return None
 
     def _check_dialogs(self) -> Scene | None:

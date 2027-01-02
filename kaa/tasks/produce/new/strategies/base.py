@@ -157,6 +157,14 @@ class ProduceStrategy(ABC):
                 ctx.controller.abort()
                 break
 
+            # H.I.F. 選抜試験结算后会停在「開始確認 / H.I.F本戦へ」页，点左下角主页按钮返回首页以支持连续自主循环
+            if ocr.find(contains('H.I.F本戦へ'), rect=Rect(220, 1030, 280, 90)) is not None:
+                logger.info("H.I.F. Qualify finished (on H.I.F本戦へ confirm screen). Returning to Home.")
+                if not R.Common.ButtonHome.try_click():
+                    device.click(96, 1216)
+                sleep(1.5)
+                continue
+
             # 竖屏 Live 跳过按钮与确认框
             if image.find(R.Produce.ButtonSkipLive.template, preprocessors=[WhiteFilter()]):
                 logger.info("Skipping live.")

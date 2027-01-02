@@ -16,7 +16,8 @@ from ..actions.scenes import at_home, goto_home
 from kotonebot.backend.loop import Loop
 from kotonebot.util import Countdown
 from kaa.game_ui.idols_overview import locate_idol
-from kotonebot import device, ocr, task, action, sleep
+from kotonebot import device, ocr, task, action, sleep, contains
+from kotonebot.primitives import Rect
 from kaa.errors import IdolCardNotFoundError, UnsupportedProduceScenarioError
 from .prepare import prepare, prepare_hif_main
 from kotonebot.errors import UnrecoverableError
@@ -323,6 +324,11 @@ def do_produce(
             # [resources/jp\produce\screenshot_no_enough_ap_3.png]
             logger.info('AP insufficient. Try to use AP drink.')
             for _ in Loop(interval=1):
+                # Hard jewel-spend guardrail: if confirmation dialog mentions ジュエル, abort immediately.
+                if ocr.find(contains('ジュエル'), rect=Rect(60, 250, 600, 650)) is not None and R.Produce.ButtonRefillAP.exists():
+                    logger.warning('AP refill dialog mentions ジュエル! Aborting to guarantee zero jewel spend.')
+                    R.InProduce.ButtonCancel.try_click()
+                    return False
                 if R.Produce.ButtonUse.q(enabled=True).try_click():
                     pass
                 elif R.Produce.ButtonRefillAP.try_click():

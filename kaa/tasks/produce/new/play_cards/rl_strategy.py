@@ -408,6 +408,14 @@ class OnnxRLStrategy(AbstractBattleStrategy):
 
         hud = ctx.fetch_all()
         img = device.screenshot()
+        if hud.hp is None and img is not None and self._telemetry_path is not None and not getattr(self, '_hud_sample_saved', False):
+            try:
+                import cv2
+                self._telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+                cv2.imwrite(str(self._telemetry_path.parent / 'hud_sample.png'), img)
+                self._hud_sample_saved = True
+            except Exception:
+                pass
         turn_type = _detect_turn_attribute(img)
         self._tracker.sync(hud.remaining_turns, hud.hp, turn_type)
         self._tracker.observe_hand(hands)
