@@ -168,7 +168,6 @@ DEFAULT_DECKS: dict[ProduceExamEffectType, CardDeck] = {
                 'p_card-02-men-2_056',  # 止められない想い
                 'p_card-02-act-2_048',  # キラメキ
                 'p_card-02-men-2_058',  # ファンシーチャーム
-                'p_card-02-men-2_004',  # ワクワクが止まらない
                 'p_card-02-men-3_041',  # ノートの端の決意
                 'p_card-02-men-3_043',  # トキメキ
                 'p_card-02-men-3_042',  # 虹色ドリーマー
@@ -184,8 +183,6 @@ DEFAULT_DECKS: dict[ProduceExamEffectType, CardDeck] = {
             ],
             [
                 'p_card-02-men-2_050',  # 幸せな時間
-                'p_card-02-men-2_052',  # ひなたぼっこ
-                'p_card-02-men-2_008',  # イメトレ
                 'p_card-00-men-1_007',  # ファーストステップ
                 'p_card-00-men-3_012',  # テレビ出演
                 'p_card-00-men-3_011',  # 叶えたい夢

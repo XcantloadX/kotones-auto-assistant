@@ -341,6 +341,7 @@ class ExpertSystemStrategy(AbstractBattleStrategy):
         playable_count: int = 3,
         archetype_override: ProduceExamEffectType | None = None,
         skin_id_override: str | None = None,
+        ignore_hold_override: bool = False,
     ) -> float:
         if card.category == 'ProduceCardCategory_Trouble':
             return _TROUBLE_CARD_PENALTY
@@ -417,7 +418,7 @@ class ExpertSystemStrategy(AbstractBattleStrategy):
         score_override = 0.0
         if raw_override >= 100000:
             score_override = _OVERRIDE_BOOST
-        elif raw_override <= -50000:
+        elif raw_override <= -50000 and not ignore_hold_override:
             score_override = _OVERRIDE_HOLD_PENALTY
 
         # 4b. Free-action sequencing bonus: playing a +1-action card FIRST lets us STILL
@@ -1151,15 +1152,81 @@ class ExpertSystemStrategy(AbstractBattleStrategy):
         return est
 
 
+def _card_all_effect_types(card: SkillCard) -> set[ProduceExamEffectType]:
+    """Collect direct + 1-hop status-enchant / timer effect types for archetype purity checks."""
+    found: set[ProduceExamEffectType] = set()
+    for pe in card.play_effects:
+        eff = pe.produce_exam_effect
+        if eff is None or eff.effect_type is None:
+            continue
+        found.add(eff.effect_type)
+        if eff.effect_type == ProduceExamEffectType.ExamStatusEnchant and eff._produce_exam_status_enchant_id:
+            spec = get_status_enchant(eff._produce_exam_status_enchant_id)
+            if spec:
+                for eid in spec.effect_ids:
+                    inner = get_exam_effect(eid)
+                    if inner and inner.effect_type:
+                        found.add(inner.effect_type)
+        elif eff.effect_type in (
+            ProduceExamEffectType.ExamEffectTimer,
+            ProduceExamEffectType.ExamEffectTimerEndTurn,
+        ):
+            chained = resolve_chained_effect(eff)
+            if chained and chained.effect_type:
+                found.add(chained.effect_type)
+    return found
+
+
+_REVIEW_EFFECTS = frozenset({
+    ProduceExamEffectType.ExamReview,
+    ProduceExamEffectType.ExamReviewAdditive,
+    ProduceExamEffectType.ExamReviewMultiple,
+    ProduceExamEffectType.ExamReviewValueMultiple,
+    ProduceExamEffectType.ExamReviewCountAdd,
+    ProduceExamEffectType.ExamReviewDependExamBlock,
+    ProduceExamEffectType.ExamReviewDependExamCardPlayAggressive,
+    ProduceExamEffectType.ExamReviewPerSearchCount,
+    ProduceExamEffectType.ExamReviewDependReviewConsumptionSum,
+    ProduceExamEffectType.ExamLessonDependExamReview,
+    ProduceExamEffectType.ExamBlockDependExamReview,
+})
+
+_AGGRESSIVE_GENKI_EFFECTS = frozenset({
+    ProduceExamEffectType.ExamCardPlayAggressive,
+    ProduceExamEffectType.ExamAggressiveAdditive,
+    ProduceExamEffectType.ExamAggressiveAdditiveFix,
+    ProduceExamEffectType.ExamAggressiveValueMultiple,
+    ProduceExamEffectType.ExamBlock,
+    ProduceExamEffectType.ExamBlockFix,
+    ProduceExamEffectType.ExamBlockAddMultipleAggressive,
+    ProduceExamEffectType.ExamBlockPerUseCardCount,
+    ProduceExamEffectType.ExamBlockDependBlockConsumptionSum,
+    ProduceExamEffectType.ExamBlockValueMultiple,
+    ProduceExamEffectType.ExamLessonDependBlock,
+    ProduceExamEffectType.ExamLessonDependExamCardPlayAggressive,
+    ProduceExamEffectType.ExamLessonDependBlockConsumptionSum,
+    ProduceExamEffectType.ExamLessonDependBlockAndSearchCount,
+})
+
+_UNIVERSAL_TEMPO_EFFECTS = frozenset({
+    ProduceExamEffectType.ExamExtraTurn,
+    ProduceExamEffectType.ExamPlayableValueAdd,
+    ProduceExamEffectType.ExamCardDraw,
+    ProduceExamEffectType.ExamHandGraveCountCardDraw,
+    ProduceExamEffectType.ExamCardSearchEffectPlayCountBuff,
+})
+
+
 def evaluate_card_for_draft(
     card: SkillCard,
     *,
     archetype: ProduceExamEffectType | None = None,
     skin_id: str | None = None,
 ) -> float:
-    """Static card quality estimator for card-selection fallback when not in DEFAULT_DECKS."""
+    """Static card quality estimator for drafting (peak-phase value + strict archetype purity)."""
     strat = ExpertSystemStrategy(is_exam=True)
-    # Average value across early setup (T=6) and late finish (T=2)
+    # Evaluate each card at its natural peak phase (ignoring early-turn "hold until late" penalties
+    # so late-game finishers like キラメキ/キセキの魔法/手拍子 aren't penalized when drafting!).
     early = strat.evaluate_card(
         card,
         remaining_turns=6,
@@ -1168,7 +1235,12 @@ def evaluate_card_for_draft(
         playable_count=3,
         archetype_override=archetype,
         skin_id_override=skin_id,
+        ignore_hold_override=True,
     )
+    strat.state.est_review = 25.0
+    strat.state.est_aggressive = 12.0
+    strat.state.est_lesson_buff = 12.0
+    strat.state.est_param_buff = 8.0
     late = strat.evaluate_card(
         card,
         remaining_turns=2,
@@ -1177,5 +1249,26 @@ def evaluate_card_for_draft(
         playable_count=3,
         archetype_override=archetype,
         skin_id_override=skin_id,
+        ignore_hold_override=True,
     )
-    return 0.6 * early + 0.4 * late
+    score = max(early, late)
+
+    # Strict single-archetype purity guard: prevent mixing Genki/Aggressive cards into Review decks
+    # (and vice versa) unless the card is a P-item trigger or universal tempo/extra-turn staple.
+    eff_archetype = archetype or resolve_archetype(skin_id, card.plan_type)
+    pitem_card_ids: set[str] = set()
+    if skin_id:
+        for spec in get_idol_pitem_triggers(skin_id):
+            pitem_card_ids.update(spec.target_card_ids)
+
+    if card._id not in pitem_card_ids and card.plan_type != 'ProducePlanType_Common':
+        etypes = _card_all_effect_types(card)
+        has_universal = bool(etypes & _UNIVERSAL_TEMPO_EFFECTS)
+        if eff_archetype == ProduceExamEffectType.ExamReview:
+            if not (etypes & _REVIEW_EFFECTS) and not has_universal:
+                score -= 22000.0
+        elif eff_archetype == ProduceExamEffectType.ExamCardPlayAggressive:
+            if not (etypes & _AGGRESSIVE_GENKI_EFFECTS) and not has_universal:
+                score -= 22000.0
+
+    return score

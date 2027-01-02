@@ -892,6 +892,59 @@ class ConsultContext(Context):
     # 连续多少次看不到相談标题才认定已离开页面（容忍单帧识别抖动/过场）。
     EXIT_CONFIRM_TICKS = 2
 
+    # 相談页面第1行 4 个技能卡槽位（720x1280 逻辑坐标），用于避免盲买混轴废牌
+    SHOP_CARD_SLOTS = (
+        Rect(72, 465, 122, 138),
+        Rect(226, 465, 122, 138),
+        Rect(380, 465, 122, 138),
+        Rect(534, 465, 122, 138),
+    )
+
+    def _pick_consult_shop_target(self, img: np.ndarray) -> tuple[int, int] | None:
+        """Scan the 4 skill-card shop slots and pick only an on-archetype card (or None)."""
+        session = produce_session()
+        if session is None:
+            return (R.InProduce.PointConsultFirstItem.x, R.InProduce.PointConsultFirstItem.y)
+
+        from kaa.db.auto_eval import get_idol_pitem_triggers
+        from kaa.tasks.produce.new.play_cards.expert_strategy import evaluate_card_for_draft
+
+        skin_id = session.idol_card or ''
+        deck = session.deck
+        archetype = session.archetype
+        pitem_ids: set[str] = set()
+        for spec in get_idol_pitem_triggers(skin_id):
+            pitem_ids.update(spec.target_card_ids)
+
+        best_choice: tuple[tuple[int, float], tuple[int, int], str] | None = None
+        for idx, slot in enumerate(self.SHOP_CARD_SLOTS):
+            crop = img[slot.y1:slot.y2, slot.x1:slot.x2]
+            try:
+                card = match_card_region(crop)
+            except Exception:
+                card = None
+            if card is None:
+                continue
+            if card._id in pitem_ids:
+                tier = -1
+            elif deck is not None:
+                tier = deck.query_priority(card)
+            else:
+                tier = 999
+            score = evaluate_card_for_draft(card, archetype=archetype, skin_id=skin_id)
+            logger.info('Consult shop slot #%d: %s (tier=%d, score=%.1f)', idx, card.name, tier, score)
+            # Only buy on-archetype cards (tier <= 2 or high pure-archetype score); never pollute deck!
+            if tier <= 2 or score >= 12000.0:
+                key = (tier, -score)
+                if best_choice is None or key < best_choice[0]:
+                    best_choice = (key, (slot.center.x, slot.center.y), card.name)
+
+        if best_choice is not None:
+            logger.info('Consult picked on-archetype card %s at %s.', best_choice[2], best_choice[1])
+            return best_choice[1]
+        logger.info('Consult found no on-archetype shop cards; skipping purchase to preserve deck purity.')
+        return None
+
     def commit(self):
         """执行相談并阻塞等待离开相談页面。
 
@@ -899,12 +952,14 @@ class ConsultContext(Context):
         超时则记 warning 返回，由主调度继续处理当前画面。
         """
         overall_cd = Countdown(sec=self.OVERALL_TIMEOUT_SEC).start()
-        # 先点第一个条目，尝试触发购买
-        device.click(R.InProduce.PointConsultFirstItem)
-        sleep(0.3)
+        init_img = device.screenshot()
+        target_pt = self._pick_consult_shop_target(init_img)
+        if target_pt is not None:
+            device.click(target_pt[0], target_pt[1])
+            sleep(0.3)
         purchase_cd = Countdown(sec=self.PURCHASE_WAIT_SEC).start()
         purchase_clicked = False
-        purchase_confirmed = False
+        purchase_confirmed = target_pt is None
         exit_missing = 0
         for _ in Loop():
             if overall_cd.expired():
@@ -929,7 +984,7 @@ class ConsultContext(Context):
                 continue
 
             # 点击购买按钮
-            if R.InProduce.ButtonIconExchange.q(enabled=True).try_click():
+            if not purchase_confirmed and R.InProduce.ButtonIconExchange.q(enabled=True).try_click():
                 purchase_clicked = True
                 continue
 
@@ -947,9 +1002,10 @@ class ConsultContext(Context):
                 R.InProduce.ButtonEndConsult.try_click()
                 continue
 
-            # 仍未确认购买：重复点击第一个条目以触发对话框
-            device.click(R.InProduce.PointConsultFirstItem)
-            sleep(0.3)
+            # 仍未确认购买：重复点击目标条目以触发对话框
+            if target_pt is not None:
+                device.click(target_pt[0], target_pt[1])
+                sleep(0.3)
 
 
 class AllowanceContext(Context):
