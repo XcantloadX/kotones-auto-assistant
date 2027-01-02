@@ -13,6 +13,8 @@ class CharacterId(Enum):
     hume = "hume" # Hanami Ume, 花海佑芽
     jsna = "jsna" # Juo Sena, 十王星南
     atbm = "atbm" # Amaya Tsubame, 雨夜燕
+    hmsz = "hmsz" # Hataya Misuzu, 秦谷美鈴
+    hkne = "hkne" # Hiwatari Kanae, 氷渡香名江
 
 
 class ProduceExamEffectType(Enum):
@@ -89,6 +91,9 @@ class ProduceExamEffectType(Enum):
     """元気（元气）\n
     例：ポーズの基本+++（p_card-00-act-0_002）、前途洋々+++（p_card-00-act-2_009）"""
 
+    ExamBuffConsumptionAdd = 'ProduceExamEffectType_ExamBuffConsumptionAdd'
+    """強化状態コスト増加（强化状态消耗增加）"""
+
     ExamCardCreateId = 'ProduceExamEffectType_ExamCardCreateId'
     """生成（生成）\n
     例：スリリング+++（p_card-01-men-2_098）、一発勝負+++（p_card-01-men-2_099）"""
@@ -125,6 +130,10 @@ class ProduceExamEffectType(Enum):
     """強気（强势）\n
     例：挨拶の基本+++（p_card-03-act-0_014）、はげしく+++（p_card-03-act-0_020）"""
 
+    ExamConcentrationLessonMultipleAdditive = 'ProduceExamEffectType_ExamConcentrationLessonMultipleAdditive'
+    """強気強化（强气效果倍率加成）\n
+    例：強気強化+25%/+30%/+35%。"""
+
     ExamDebuffRecover = 'ProduceExamEffectType_ExamDebuffRecover'
     """低下状態回復（低下状态恢复）\n
     例：わたしらしい色+++（p_card-02-ido-3_127）"""
@@ -133,6 +142,12 @@ class ProduceExamEffectType(Enum):
     """発動予約（触发预约）\n
     例：アイドル魂+++（p_card-00-men-3_003）、お姉ちゃんだもの！+++（p_card-00-sup-2_025）"""
 
+    ExamEffectPerSearchCount = 'ProduceExamEffectType_ExamEffectPerSearchCount'
+    """検索枚数依存効果（根据检索到的卡牌数量触发连锁效果）"""
+
+    ExamEffectTimerEndTurn = 'ProduceExamEffectType_ExamEffectTimerEndTurn'
+    """ターン終了時発動予約（回合结束时触发预约）"""
+
     ExamEnthusiasticAdditive = 'ProduceExamEffectType_ExamEnthusiasticAdditive'
     """熱意追加（热意追加）\n
     例：あたらしい光+++（p_card-03-ido-3_129）、日が差す方へ+++（p_card-03-ido-3_135）"""
@@ -140,6 +155,9 @@ class ProduceExamEffectType(Enum):
     ExamEnthusiasticMultiple = 'ProduceExamEffectType_ExamEnthusiasticMultiple'
     """熱意増加（热意增加）\n
     例：フルスロットル+++（p_card-03-men-2_112）、いたずらサンタさん+++（p_card-03-sup-3_162）"""
+
+    ExamEnthusiasticTurnAdd = 'ProduceExamEffectType_ExamEnthusiasticTurnAdd'
+    """熱意延長（热意持续回合延长）"""
 
     ExamExtraTurn = 'ProduceExamEffectType_ExamExtraTurn'
     """ターン追加（回合追加）\n
@@ -166,6 +184,9 @@ class ProduceExamEffectType(Enum):
     ExamFullPowerPointReduce = 'ProduceExamEffectType_ExamFullPowerPointReduce'
     """全力値減少（全力值减少）\n
     无引用此效果的卡牌"""
+
+    ExamFullPowerPointReduceCancellable = 'ProduceExamEffectType_ExamFullPowerPointReduceCancellable'
+    """全力値低下（可抵消的全力值下降）"""
 
     ExamFullPowerLessonMultipleAdditive = 'ProduceExamEffectType_ExamFullPowerLessonMultipleAdditive'
     """全力強化（全力效果倍率加成）\n
@@ -337,6 +358,9 @@ class ProduceExamEffectType(Enum):
     """パラメータ（参数）\n
     例：アピールの基本+++（p_card-00-act-0_001）、ポーズの基本+++（p_card-00-act-0_002）"""
 
+    ExamMetamorphose = 'ProduceExamEffectType_ExamMetamorphose'
+    """メタモルフォーゼ（变身/支度）"""
+
     ExamMultipleEnthusiasticLesson = 'ProduceExamEffectType_ExamMultipleEnthusiasticLesson'
     """パラメータ（参数提升，热意效果 2 倍适用）\n
     例：手を伸ばした先に+++（p_card-03-ido-3_197）
@@ -362,9 +386,15 @@ class ProduceExamEffectType(Enum):
     """好調増加量増加（好调增加量增加）\n
     例：完全無欠（p_card-01-men-100_001）"""
 
+    ExamParameterBuffAdditiveFix = 'ProduceExamEffectType_ExamParameterBuffAdditiveFix'
+    """好調増加量追加（好调增加量追加固定值）"""
+
     ExamParameterBuffDependLessonBuff = 'ProduceExamEffectType_ExamParameterBuffDependLessonBuff'
     """集中（好调依赖集中）\n
     无引用此效果的卡牌"""
+
+    ExamParameterBuffPerSearchCount = 'ProduceExamEffectType_ExamParameterBuffPerSearchCount'
+    """好調（根据检索卡牌数量增加好调）"""
 
     ExamParameterBuffMultiplePerTurn = 'ProduceExamEffectType_ExamParameterBuffMultiplePerTurn'
     """絶好調（绝好调）\n
@@ -435,6 +465,9 @@ class ProduceExamEffectType(Enum):
     ExamReviewDependExamCardPlayAggressive = 'ProduceExamEffectType_ExamReviewDependExamCardPlayAggressive'
     """やる気（好印象依赖干劲出牌）\n
     无引用此效果的卡牌"""
+
+    ExamReviewDependReviewConsumptionSum = 'ProduceExamEffectType_ExamReviewDependReviewConsumptionSum'
+    """好印象（根据练习中消耗的好印象总量比例增加好印象）"""
 
     ExamReviewMultiple = 'ProduceExamEffectType_ExamReviewMultiple'
     """好印象強化（好印象得分倍率）\n

@@ -1,9 +1,10 @@
 import logging
 from typing import Optional
 
-from kaa.config.const import HajimeScenario, HifScenario, Scenario
+from kaa.config.const import HajimeScenario, HifScenario, ProduceStrategy, Scenario
 from kaa.kaa_context import produce_solution, init_produce_session, clear_produce_session
 from kaa.tasks.produce.new.strategies.hif_grind import HifGrindStrategy
+from kaa.tasks.produce.new.strategies.hif_play import HifPlayStrategy
 from kaa.tasks.produce.new.strategies.standard import StandardStrategy
 from kaa.tasks.produce.session import ProduceSession, resolve_deck
 from kaa.tasks.produce.shared.common import resume_produce_pre
@@ -15,7 +16,8 @@ from ..actions.scenes import at_home, goto_home
 from kotonebot.backend.loop import Loop
 from kotonebot.util import Countdown
 from kaa.game_ui.idols_overview import locate_idol
-from kotonebot import device, ocr, task, action, sleep
+from kotonebot import device, ocr, task, action, sleep, contains
+from kotonebot.primitives import Rect
 from kaa.errors import IdolCardNotFoundError, UnsupportedProduceScenarioError
 from .prepare import prepare, prepare_hif_main
 from kotonebot.errors import UnrecoverableError
@@ -140,7 +142,12 @@ def resume_produce():
         if isinstance(scenario, HajimeScenario):
             c = ProduceController(scenario=scenario, strategy=StandardStrategy)
         elif isinstance(scenario, HifScenario):
-            c = ProduceController(scenario=scenario, strategy=HifGrindStrategy)
+            strat = (
+                HifGrindStrategy
+                if produce_solution().data.produce_strategy == ProduceStrategy.WITHDRAW_MAIN
+                else HifPlayStrategy
+            )
+            c = ProduceController(scenario=scenario, strategy=strat)
         else:
             raise UnsupportedProduceScenarioError(scenario, 'NIA')
         c.run()
@@ -173,7 +180,55 @@ def do_produce(
         raise ValueError('`support_card_set_index` must be in range [1, 20].')
 
     if not at_home():
-        goto_home()
+        from kaa.tasks.produce.new.page import ProducePage
+        from kaa.tasks.produce.new.consts import SceneType
+        from kaa.tasks.common import skip
+
+        in_produce_scene = None
+        probe_cd = Countdown(sec=5).start()
+        for _ in Loop(interval=0.5):
+            if at_home():
+                break
+            device.screenshot()
+            cand = ProducePage().check_scene()
+            if cand is not None and cand.type != SceneType.LOADING:
+                in_produce_scene = cand
+                break
+            if R.Common.ButtonHome.exists() or R.Common.ButtonToolbarHome.exists():
+                break
+            skip()
+            if probe_cd.expired():
+                break
+        if in_produce_scene is not None:
+            logger.info(
+                'Already inside active produce (scene=%s). Resuming directly in-place!',
+                in_produce_scene.type.name,
+            )
+            session = ProduceSession(
+                idol_card=idol_skin_id,
+                scenario=scenario,
+                is_resumed=True,
+                deck=resolve_deck(idol_skin_id),
+            )
+            init_produce_session(session)
+            try:
+                if isinstance(scenario, HajimeScenario):
+                    c = ProduceController(scenario=scenario, strategy=StandardStrategy)
+                elif isinstance(scenario, HifScenario):
+                    strat = (
+                        HifGrindStrategy
+                        if produce_solution().data.produce_strategy == ProduceStrategy.WITHDRAW_MAIN
+                        else HifPlayStrategy
+                    )
+                    c = ProduceController(scenario=scenario, strategy=strat)
+                else:
+                    raise UnsupportedProduceScenarioError(scenario, 'NIA')
+                c.run()
+            finally:
+                clear_produce_session()
+            return True
+        if not at_home():
+            goto_home()
 
     device.screenshot()
     # 点击培育按钮，然后判断是新开还是再开培育
@@ -269,6 +324,11 @@ def do_produce(
             # [resources/jp\produce\screenshot_no_enough_ap_3.png]
             logger.info('AP insufficient. Try to use AP drink.')
             for _ in Loop(interval=1):
+                # Hard jewel-spend guardrail: if confirmation dialog mentions ジュエル, abort immediately.
+                if ocr.find(contains('ジュエル'), rect=Rect(60, 250, 600, 650)) is not None and R.Produce.ButtonRefillAP.exists():
+                    logger.warning('AP refill dialog mentions ジュエル! Aborting to guarantee zero jewel spend.')
+                    R.InProduce.ButtonCancel.try_click()
+                    return False
                 if R.Produce.ButtonUse.q(enabled=True).try_click():
                     pass
                 elif R.Produce.ButtonRefillAP.try_click():
@@ -306,7 +366,12 @@ def do_produce(
         if isinstance(scenario, HajimeScenario):
             c = ProduceController(scenario=scenario, strategy=StandardStrategy)
         elif isinstance(scenario, HifScenario):
-            c = ProduceController(scenario=scenario, strategy=HifGrindStrategy)
+            strat = (
+                HifGrindStrategy
+                if produce_solution().data.produce_strategy == ProduceStrategy.WITHDRAW_MAIN
+                else HifPlayStrategy
+            )
+            c = ProduceController(scenario=scenario, strategy=strat)
         else:
             raise UnsupportedProduceScenarioError(scenario, 'NIA')
         c.run()

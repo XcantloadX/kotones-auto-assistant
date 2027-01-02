@@ -57,8 +57,8 @@ class ProduceData(ConfigBaseModel):
     启用后，若出现 SP 课程，则会优先执行 SP 课程，而不是推荐课程。
     若出现多个 SP 课程，随机选择一个。
     """
-    battle_strategy: Literal['bandai', 'expert'] = 'bandai'
-    """战斗策略。"""
+    battle_strategy: Literal['bandai', 'expert', 'rl'] = 'bandai'
+    """战斗策略（bandai / expert / rl）。"""
     actions_order: list[ProduceAction] = [
         ProduceAction.RECOMMENDED,
         ProduceAction.VISUAL,
@@ -110,13 +110,13 @@ def validate_produce_solution(solution: ProduceSolution) -> list[ConfigIssue]:
     issues: list[ConfigIssue] = []
     is_hif = isinstance(data.mode, HifScenario)
 
-    # 培育策略必须匹配剧本：初/NIA 仅支持「普通」，HIF 仅支持「正赛弃赛」
+    # 培育策略必须匹配剧本：初/NIA 仅支持「普通」，HIF 支持「普通」与「正赛弃赛」
     if is_hif:
-        if data.produce_strategy != ProduceStrategy.WITHDRAW_MAIN:
+        if data.produce_strategy not in (ProduceStrategy.NORMAL, ProduceStrategy.WITHDRAW_MAIN):
             issues.append(ConfigIssue(
                 severity='error',
                 field='produce_strategy',
-                message='HIF 剧本仅支持培育策略「正赛弃赛」。',
+                message='HIF 剧本仅支持培育策略「普通」或「正赛弃赛」。',
             ))
     elif data.produce_strategy != ProduceStrategy.NORMAL:
         issues.append(ConfigIssue(

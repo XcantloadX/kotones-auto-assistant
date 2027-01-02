@@ -10,7 +10,7 @@ from kaa.kaa_context import produce_session
 from kotonebot.primitives import Rect
 from kotonebot.core import BoundPrefab, GameObject, AnyOf, Prefab
 from kotonebot.errors import UnrecoverableError
-from kotonebot import logging, device, sleep, Countdown, Loop, cropped, ocr
+from kotonebot import logging, device, sleep, Countdown, Loop, cropped, ocr, contains
 
 from kaa.tasks import R
 from kaa.tasks.common import skip
@@ -129,6 +129,12 @@ class _SceneCheckMixin:
 
     def _check_interrupt_dialogs(self) -> Scene | None:
         """判断各种中断/弹窗场景"""
+        # 通关 Live 演出为横屏（1280x720），竖屏模板区域会越界，直接交由 PRODUCE_END 跳过演出
+        frame = device.screenshot()
+        if frame is not None and frame.shape[1] > frame.shape[0]:
+            logger.debug("Scene detected: PRODUCE_END (landscape live)")
+            return Scene(SceneType.PRODUCE_END)
+
         if R.InProduce.TextOutingStaminaMax.exists():
             logger.debug("Scene detected: OUTING_STAMINA_MAX")
             return Scene(SceneType.OUTING_STAMINA_MAX)
@@ -167,6 +173,16 @@ class _SceneCheckMixin:
             logger.debug("Scene detected: PRODUCE_END (gen memory)")
             return Scene(SceneType.PRODUCE_END)
 
+        # 记忆封面照片选择页（メモリーにするフォトを選んでください）
+        if ocr.find(contains('メモリーにするフォト'), rect=Rect(60, 400, 600, 80)) is not None:
+            logger.debug("Scene detected: PRODUCE_END (select memory cover)")
+            return Scene(SceneType.PRODUCE_END)
+
+        # H.I.F. 選抜試験结束后的「開始確認 / H.I.F本戦へ」页
+        if ocr.find(contains('H.I.F本戦へ'), rect=Rect(220, 1030, 280, 90)) is not None:
+            logger.debug("Scene detected: PRODUCE_END (HIF main start confirm)")
+            return Scene(SceneType.PRODUCE_END)
+
         return None
 
     def _check_dialogs(self) -> Scene | None:
@@ -175,9 +191,9 @@ class _SceneCheckMixin:
         if R.InProduce.TextSkillCard.exists():
             return Scene(SceneType.SELECT_CARD)
 
-        # P道具选择
+        # P道具选择（兼容「初」与 HIF 选拔赛「獲得するPアイテムを選択してください」）
         logger.verbose("Check PItem select...")
-        if R.InProduce.TextPItem.exists():
+        if R.InProduce.TextPItem.exists() or _is_hif_pitem_dialog():
             return Scene(SceneType.SELECT_PITEM)
 
         # P饮料选择
@@ -271,7 +287,9 @@ class _SceneCheckMixin:
         if AnyOf[
             R.InProduce.TextExamRankSmallFirst,
             R.InProduce.TextExamRankLargeFirst,
-        ].exists():
+        ].exists() or (
+            ocr.find(contains('残りターン'), rect=R.InProduce.BoxExamTop) is not None
+        ):
             return Scene(SceneType.EXAM)
 
         return None
@@ -509,29 +527,104 @@ class CardSelectContext(Context):
             else:
                 break
 
-class PItemSelectContext(Context):
-    """PItem 选择对话框。
+def _is_hif_pitem_dialog() -> bool:
+    return (
+        ocr.find(contains('Pアイテムを選択'), rect=Rect(60, 580, 600, 90)) is not None
+        or ocr.find(contains('カスタム後を選択'), rect=Rect(60, 660, 600, 90)) is not None
+        or (
+            ocr.find(contains('カスタマイズ確認'), rect=Rect(20, 400, 220, 80)) is not None
+            and ocr.find(contains('実行する'), rect=Rect(220, 1020, 280, 120)) is not None
+        )
+    )
 
-    前置：位于 PItem 选择对话框页面 \n
+
+class PItemSelectContext(Context):
+    """PItem 选择 / H.I.F. 客制化强化对话框。
+
+    前置：位于 PItem 选择或 H.I.F. カスタム後を選択 / カスタマイズ確認 页面
     """
+
+    # 预览文本 OCR 区域（覆盖 H.I.F. P物品 / 客制化预览描述卡片）
+    _HIF_DESC_RECT = Rect(30, 180, 660, 490)
+    _STD_DESC_RECT = Rect(30, 260, 660, 420)
 
     @eval_once
     def fecth_available_pitems(self) -> list[str]:
-        return ['0', '1', '2']  # TODO: HARD CODED
+        return ['0', '1', '2']
+
+    def _pick_best_index(self, positions: list[Rect], is_hif_pitem: bool) -> int:
+        from kaa.tasks.produce.new.play_cards.card_ops import score_pitem_option_text
+
+        session = produce_session()
+        desc_rect = self._HIF_DESC_RECT if is_hif_pitem else self._STD_DESC_RECT
+        best_idx = 0
+        best_score = -1e9
+        for idx, pos in enumerate(positions):
+            device.click(pos)
+            sleep(0.4)
+            device.screenshot()
+            try:
+                texts = ocr.ocr(rect=desc_rect)
+                joined = ' '.join(t.text for t in texts)
+            except Exception:
+                joined = ''
+            sc = score_pitem_option_text(joined, session=session)
+            logger.info('PItem option #%d score=%.1f text=%s', idx, sc, joined[:90])
+            if sc > best_score:
+                best_score = sc
+                best_idx = idx
+        logger.info('PItem smart picker selected option #%d (score=%.1f).', best_idx, best_score)
+        return best_idx
 
     def commit(self, index: int):
-        positions = PITEM_POSTIONS
+        is_hif_pitem = _is_hif_pitem_dialog()
+        positions = (
+            [Rect(70, 780, 160, 200), Rect(280, 780, 160, 200), Rect(490, 780, 160, 200)]
+            if is_hif_pitem
+            else PITEM_POSTIONS
+        )
         if index < 0 or index >= len(positions):
             raise ValueError(f"Invalid PItem index: {index}")
+
+        is_confirm_only = is_hif_pitem and (
+            ocr.find(contains('カスタマイズ確認'), rect=Rect(20, 400, 220, 80)) is not None
+        )
+        chosen_idx = index
+        if not is_confirm_only and len(positions) >= 2:
+            try:
+                chosen_idx = self._pick_best_index(positions, is_hif_pitem)
+            except Exception:
+                logger.warning('PItem smart OCR scoring failed; falling back to index=%d.', index, exc_info=True)
+                chosen_idx = index
+
         for _ in Loop():
-            device.click(positions[index])
-            btn = R.InProduce.AcquireBtnDisabled.find()
-            if btn:
+            if not (is_hif_pitem and ocr.find(contains('カスタマイズ確認'), rect=Rect(20, 400, 220, 80)) is not None):
+                device.click(positions[chosen_idx])
                 sleep(0.5)
-                btn.click()
-                sleep(2)
-                logger.debug(f"Clicked Acquire button for PItem: {positions[index]}")
+                device.screenshot()
+            if is_hif_pitem:
+                acquire_txt = (
+                    ocr.find(contains('受け取る'), rect=Rect(220, 1020, 280, 120))
+                    or ocr.find(contains('実行する'), rect=Rect(220, 1020, 280, 120))
+                )
+                if acquire_txt:
+                    sleep(0.3)
+                    device.click(acquire_txt.original_rect)
+                    sleep(2)
+                    logger.debug(f"Clicked OCR confirm for HIF PItem #{chosen_idx}: {positions[chosen_idx]}")
+                else:
+                    break
             else:
+                btn = R.InProduce.AcquireBtnDisabled.find()
+                if btn:
+                    sleep(0.3)
+                    btn.click()
+                    sleep(2)
+                    logger.debug(f"Clicked Acquire button for PItem #{chosen_idx}: {positions[chosen_idx]}")
+                else:
+                    break
+            device.screenshot()
+            if not (R.InProduce.TextPItem.exists() or _is_hif_pitem_dialog()):
                 break
 
 
@@ -855,6 +948,74 @@ class ConsultContext(Context):
     # 连续多少次看不到相談标题才认定已离开页面（容忍单帧识别抖动/过场）。
     EXIT_CONFIRM_TICKS = 2
 
+    # 相談页面第1行 4 个技能卡槽位（720x1280 逻辑坐标），用于避免盲买混轴废牌
+    SHOP_CARD_SLOTS = (
+        Rect(72, 465, 122, 138),
+        Rect(226, 465, 122, 138),
+        Rect(380, 465, 122, 138),
+        Rect(534, 465, 122, 138),
+    )
+
+    def _pick_consult_shop_target(self, img: np.ndarray) -> tuple[tuple[int, int], Any] | None:
+        """Scan the 4 skill-card shop slots and pick only an on-archetype card with diminishing returns."""
+        session = produce_session()
+        if session is None:
+            return ((R.InProduce.PointConsultFirstItem.x, R.InProduce.PointConsultFirstItem.y), None)
+
+        from kaa.db.auto_eval import get_idol_pitem_triggers
+        from kaa.tasks.produce.new.play_cards.expert_strategy import evaluate_card_for_draft
+
+        skin_id = session.idol_card or ''
+        deck = session.deck
+        archetype = session.archetype
+        pitem_ids: set[str] = set()
+        for spec in get_idol_pitem_triggers(skin_id):
+            pitem_ids.update(spec.target_card_ids)
+
+        best_choice: tuple[tuple[int, float], tuple[int, int], Any] | None = None
+        for idx, slot in enumerate(self.SHOP_CARD_SLOTS):
+            crop = img[slot.y1:slot.y2, slot.x1:slot.x2]
+            try:
+                card = match_card_region(crop)
+            except Exception:
+                card = None
+            if card is None:
+                continue
+            is_pitem = card._id in pitem_ids
+            if is_pitem:
+                base_tier = -1
+            elif deck is not None:
+                base_tier = deck.query_priority(card)
+            else:
+                base_tier = 999
+            base_score = evaluate_card_for_draft(card, archetype=archetype, skin_id=skin_id)
+            adj_tier, adj_score = session.adjust_draft_priority(
+                card,
+                base_tier=base_tier,
+                base_score=base_score,
+                is_pitem_trigger=is_pitem,
+            )
+            owned = session.drafted_card_counts.get(card._id, 0)
+            logger.info(
+                'Consult shop slot #%d: %s (adj_tier=%d, adj_score=%.1f, owned=%d)',
+                idx,
+                card.name,
+                adj_tier,
+                adj_score,
+                owned,
+            )
+            # Only buy on-archetype cards that are NOT already over-duplicated!
+            if (adj_tier <= 2 or adj_score >= 12000.0) and adj_score > 0.0:
+                key = (adj_tier, -adj_score)
+                if best_choice is None or key < best_choice[0]:
+                    best_choice = (key, (slot.center.x, slot.center.y), card)
+
+        if best_choice is not None:
+            logger.info('Consult picked on-archetype card %s at %s.', best_choice[2].name, best_choice[1])
+            return best_choice[1], best_choice[2]
+        logger.info('Consult found no needed on-archetype shop cards; skipping purchase to preserve deck purity.')
+        return None
+
     def commit(self):
         """执行相談并阻塞等待离开相談页面。
 
@@ -862,12 +1023,16 @@ class ConsultContext(Context):
         超时则记 warning 返回，由主调度继续处理当前画面。
         """
         overall_cd = Countdown(sec=self.OVERALL_TIMEOUT_SEC).start()
-        # 先点第一个条目，尝试触发购买
-        device.click(R.InProduce.PointConsultFirstItem)
-        sleep(0.3)
+        init_img = device.screenshot()
+        picked = self._pick_consult_shop_target(init_img)
+        target_pt = picked[0] if picked is not None else None
+        target_card = picked[1] if picked is not None else None
+        if target_pt is not None:
+            device.click(target_pt[0], target_pt[1])
+            sleep(0.3)
         purchase_cd = Countdown(sec=self.PURCHASE_WAIT_SEC).start()
         purchase_clicked = False
-        purchase_confirmed = False
+        purchase_confirmed = target_pt is None
         exit_missing = 0
         for _ in Loop():
             if overall_cd.expired():
@@ -889,12 +1054,24 @@ class ConsultContext(Context):
             if dialog.yes():
                 if purchase_clicked:
                     purchase_confirmed = True
+                    sess = produce_session()
+                    if sess is not None and target_card is not None:
+                        sess.record_acquired_card(target_card)
                 continue
 
             # 点击购买按钮
-            if R.InProduce.ButtonIconExchange.q(enabled=True).try_click():
+            if not purchase_confirmed and R.InProduce.ButtonIconExchange.q(enabled=True).try_click():
                 purchase_clicked = True
                 continue
+
+            # P物品触发子界面（如秋千「ゆうじょーのきろく」买好印象卡后立即弹出强化/删除/选卡界面）时立刻交还主调度
+            if (
+                R.InProduce.IconTitleSkillCardEnhance.exists()
+                or R.InProduce.IconTitleSkillCardRemoval.exists()
+                or R.InProduce.TextSkillCard.exists()
+            ):
+                logger.info("Consult interrupted by P-item card dialog; returning to dispatch.")
+                return
 
             # 已离开相談页面则结束（状态判定，需连续命中以容忍抖动）
             if not R.InProduce.IconTitleConsult.exists():
@@ -905,14 +1082,17 @@ class ConsultContext(Context):
                 continue
             exit_missing = 0
 
-            # 购买已确认则尝试结束相談
+            # 购买已确认则尝试结束相談；若结束按钮被「〇〇を強化しました」等P物品弹窗遮挡则点击弹窗关闭
             if purchase_confirmed:
-                R.InProduce.ButtonEndConsult.try_click()
+                if not R.InProduce.ButtonEndConsult.try_click():
+                    device.click(360, 1000)
+                    sleep(0.5)
                 continue
 
-            # 仍未确认购买：重复点击第一个条目以触发对话框
-            device.click(R.InProduce.PointConsultFirstItem)
-            sleep(0.3)
+            # 仍未确认购买：重复点击目标条目以触发对话框
+            if target_pt is not None:
+                device.click(target_pt[0], target_pt[1])
+                sleep(0.3)
 
 
 class AllowanceContext(Context):
@@ -956,18 +1136,49 @@ class SkillFullScreenDialogContext(Context):
 
     @eval_once
     def fetch_cards(self):
-        cards = (
+        """定位全屏卡片网格中的所有候选卡并按阅读顺序排序（不再只截断 cards[0]）。"""
+        raw = (
             R.InProduce.A.q(region=self.card_area).find_all()
             + R.InProduce.M.q(region=self.card_area).find_all()
         )
-        if not cards:
+        if not raw:
             raise UnrecoverableError("No skill card found in the specified area.")
-        cards.sort(key=lambda x: x.rect.top_left)
-        return [cards[0]]
+        # 去重同一张卡附近重复命中的 A/M 图标
+        raw.sort(key=lambda x: (x.rect.y1 // 40, x.rect.x1))
+        deduped: list[GameObject] = []
+        for go in raw:
+            if any(
+                abs(go.rect.center.x - prev.rect.center.x) < 35
+                and abs(go.rect.center.y - prev.rect.center.y) < 35
+                for prev in deduped
+            ):
+                continue
+            deduped.append(go)
+        return deduped
+
+    def _recognize_all(self, card_objects: list[GameObject]) -> list[tuple[GameObject, SkillCard | None]]:
+        """批量识别对话框内所有候选卡面对应的 SkillCard。"""
+        img = device.screenshot()
+        h, w = img.shape[:2]
+        recognized: list[tuple[GameObject, SkillCard | None]] = []
+        for go in card_objects:
+            lr = go.rect
+            x1 = max(0, lr.center.x - 60)
+            y1 = max(0, lr.y1 - 105)
+            x2 = min(w, lr.center.x + 60)
+            y2 = min(h, lr.y2)
+            card: SkillCard | None = None
+            if x2 - x1 >= 30 and y2 - y1 >= 30:
+                try:
+                    card = match_card_region(img[y1:y2, x1:x2])
+                except Exception:
+                    card = None
+            recognized.append((go, card))
+        return recognized
 
     def commit(self, index: int):
         cards = self.fetch_cards()
-        cards[0].click()
+        cards[min(index, len(cards) - 1)].click()
         self.confirm_btn.wait().click()
         sleep(1)
 
@@ -982,24 +1193,41 @@ class SkillCardEnhanceContext(SkillFullScreenDialogContext):
         raise NotImplementedError
 
     def commit(self, index: int = 0):
-        """遍历多张卡，尝试点击每张卡并点强化按钮，直到成功为止。"""
-        if index != 0:
-            raise NotImplementedError("SkillCardEnhanceContext.commit only supports index=0 for now.")
+        """识别整屏候选卡，按真实 DB 强化增益（card+ vs card）+ 核心优先级从高到低依次强化。"""
+        from kaa.tasks.produce.new.play_cards.card_ops import score_card_for_enhance
+
         cards = self.fetch_cards()
         if not cards:
             logger.info("No skill cards found for enhance")
             return
 
-        # 从右侧开始尝试（反序）
-        for card in reversed(cards):
-            device.click(card)
-            sleep(0.5)
+        session = produce_session()
+        recognized = self._recognize_all(cards)
+        scored = [
+            (score_card_for_enhance(card, session), go, card)
+            for go, card in recognized
+        ]
+        scored.sort(key=lambda item: item[0], reverse=True)
+        logger.info(
+            'SkillCardEnhance ranked %d candidates: %s',
+            len(scored),
+            [(c.name if c else '?', round(sc, 1)) for sc, _, c in scored[:6]],
+        )
+
+        # 按价值从高到低逐张点击，自动跳过已强化（ButtonEnhance 灰置）的卡片
+        for sc, go, card in scored:
+            device.click(go)
+            sleep(0.45)
             device.screenshot()
             if R.InProduce.ButtonEnhance.q(enabled=True, threshold=0.7).try_click():
                 sleep(0.5)
-                logger.debug("Enhance button clicked for a card.")
-                break
-        logger.debug("Handle skill card enhance finished.")
+                logger.info(
+                    'Enhanced top priority card: %s (enhance_score=%.1f).',
+                    card.name if card else 'unknown',
+                    sc,
+                )
+                return
+        logger.warning('No enhanceable card triggered ButtonEnhance after checking all %d cards.', len(scored))
 
 
 class SkillCardRemovalContext(SkillFullScreenDialogContext):
@@ -1007,18 +1235,33 @@ class SkillCardRemovalContext(SkillFullScreenDialogContext):
         super().__init__(page, controller, R.InProduce.ButtonRemove)
 
     def commit(self, index: int = 0):
-        if index != 0:
-            raise NotImplementedError("SkillCardRemovalContext.commit only supports index=0 for now.")
+        """识别整屏候选卡，专删烦恼卡 > 可重复基本白卡 > 混轴废牌，严禁误删核心 SSR/专属卡。"""
+        from kaa.tasks.produce.new.play_cards.card_ops import score_card_for_removal
+
         cards = self.fetch_cards()
         if not cards:
             logger.info("No skill cards found for removal")
             return
 
-        if index < 0 or index >= len(cards):
-            target = cards[0]
-        else:
-            target = cards[index]
+        session = produce_session()
+        recognized = self._recognize_all(cards)
+        scored = [
+            (score_card_for_removal(card, session), go, card)
+            for go, card in recognized
+        ]
+        scored.sort(key=lambda item: item[0], reverse=True)
+        logger.info(
+            'SkillCardRemoval ranked %d candidates (highest=delete first): %s',
+            len(scored),
+            [(c.name if c else '?', round(sc, 1)) for sc, _, c in scored[:6]],
+        )
 
+        best_sc, target, best_card = scored[0]
+        logger.info(
+            'Removing card: %s (removal_score=%.1f).',
+            best_card.name if best_card else 'unknown',
+            best_sc,
+        )
         device.click(target)
         for _ in Loop():
             if R.InProduce.ButtonRemove.try_click():
@@ -1034,16 +1277,17 @@ class SkillCardChangeContext(SkillFullScreenDialogContext):
 
     @override
     def commit(self, index: int):
-        raise ValueError('Call commit_stage1 or commit_stage2 instead of commit for SkillCardRemovalContext.')
+        raise ValueError('Call commit_stage1 or commit_stage2 instead of commit for SkillCardChangeContext.')
 
     def commit_stage1(self, index: int = 0):
-        """提交阶段1，选择新的卡牌。"""
-        if index != 0:
-            raise NotImplementedError("SkillCardChangeContext.commit only supports index=0 for now.")
+        """提交阶段1：识别所有可选新卡，优先拿高价值同流派新卡（含边际递减）。"""
+        from kaa.tasks.produce.new.play_cards.card_ops import score_card_for_change_pick
 
+        session = produce_session()
+        picked_once = False
         for _ in Loop():
             if R.InProduce.DialogCardChange1.ButtonNext.q(enabled=True).try_click():
-                logger.debug("Change button clicked.")
+                logger.debug("Change stage 1 next button clicked.")
                 sleep(1)
             elif R.InProduce.DialogCardChange2.Title.exists():
                 logger.debug("Skill card change stage 2 detected.")
@@ -1054,34 +1298,59 @@ class SkillCardChangeContext(SkillFullScreenDialogContext):
                     + R.InProduce.M.q(threshold=0.65, region=R.InProduce.DialogCardChange1.BoxCardLetters).find_all()
                 )
                 if not letters:
-                    logger.error('SkillCardChangeContext stage 1 not cards found')
+                    logger.error('SkillCardChangeContext stage 1 no cards found')
                     return []
-                device.click(letters[0])
+                recognized = self._recognize_all(letters)
+                ranked = sorted(
+                    recognized,
+                    key=lambda item: score_card_for_change_pick(item[1], session),
+                )
+                best_go, best_card = ranked[0]
+                if not picked_once:
+                    logger.info(
+                        'SkillCardChange stage 1 picked new card: %s (candidates=%s)',
+                        best_card.name if best_card else '?',
+                        [c.name if c else '?' for _, c in ranked],
+                    )
+                    if session is not None and best_card is not None:
+                        session.record_acquired_card(best_card)
+                    picked_once = True
+                device.click(best_go)
                 sleep(1)
 
     def commit_stage2(self, index: int = 0):
-        """提交阶段2，选择被替换的卡牌。"""
-        if index != 0:
-            raise NotImplementedError("SkillCardChangeContext.commit only supports index=0 for now.")
+        """提交阶段2：识别整屏手牌库，专挑最差的基础白卡/废牌去替换，绝不换掉核心卡。"""
+        from kaa.tasks.produce.new.play_cards.card_ops import score_card_for_removal
+
         cards = self.fetch_cards()
         if not cards:
             logger.info("No skill cards found for changing")
             return
 
-        if index < 0 or index >= len(cards):
-            target = cards[0]
-        else:
-            target = cards[index]
+        session = produce_session()
+        recognized = self._recognize_all(cards)
+        scored = [
+            (score_card_for_removal(card, session), go, card)
+            for go, card in recognized
+        ]
+        scored.sort(key=lambda item: item[0], reverse=True)
+        best_sc, target, best_card = scored[0]
+        logger.info(
+            'SkillCardChange stage 2 replacing worst card: %s (removal_score=%.1f, top=%s)',
+            best_card.name if best_card else '?',
+            best_sc,
+            [(c.name if c else '?', round(sc, 1)) for sc, _, c in scored[:5]],
+        )
 
         device.click(target)
         for _ in Loop():
             if R.InProduce.DialogCardChange2.ButtonConfirm.try_click():
-                logger.debug("Change button clicked.")
+                logger.debug("Change confirm clicked.")
                 sleep(1)
             elif R.InProduce.DialogCardChangeConfirm.TItle.exists():
                 logger.debug("Skill card change confirm dialog detected.")
                 if R.InProduce.DialogCardChangeConfirm.ButtonConfirm.try_click():
-                    logger.debug("Change confirm button clicked.")
+                    logger.debug("Change final confirm clicked.")
                     sleep(1)
             else:
                 break
