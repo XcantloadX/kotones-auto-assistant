@@ -25,6 +25,7 @@ import json
 import math
 import os
 from pathlib import Path
+import time
 from typing import Any
 from typing_extensions import override
 
@@ -38,6 +39,7 @@ from kaa.tasks.produce.shared.cards import SKIP_CARD_BUTTON
 
 from .expert_strategy import ExpertSystemStrategy
 from .page import LessonBattleContext
+from .rl_mcts import LiveMCTSSearcher, STAT_MULTS, _SimState
 from .strategy import AbstractBattleStrategy
 from .ui import CardGameObject
 
@@ -59,8 +61,10 @@ def resolve_default_onnx_path() -> Path | None:
         if p.is_file():
             return p
     candidates = [
+        Path(r'C:\Users\iz6\.gemini\antigravity\scratch\gakumas-rl-card-ai\models\kotone_hif_akisen_v2.onnx'),
         Path(r'C:\Users\iz6\.gemini\antigravity\scratch\gakumas-rl-card-ai\models\kotone_hif_akisen.onnx'),
         Path(r'C:\Users\iz6\.gemini\antigravity\scratch\gakumas-rl-card-ai\models\kotone_hif_all.onnx'),
+        Path(__file__).resolve().parents[5] / 'models' / 'kotone_hif_akisen_v2.onnx',
         Path(__file__).resolve().parents[5] / 'models' / 'kotone_hif_akisen.onnx',
     ]
     for c in candidates:
@@ -171,6 +175,8 @@ class _LiveBattleTracker:
     max_hp: int = 44
     review: float = 0.0
     aggressive: float = 0.0
+    est_score: float = 0.0
+    last_turn_type: int = 1
     review_score_bonus: float = 0.0
     review_gain_bonus: float = 0.0
     score_mult_bonus: float = 0.0
@@ -181,6 +187,8 @@ class _LiveBattleTracker:
     unique_enchant_active: bool = False
     timers_count: int = 0
     seen_card_ids: list[str] = field(default_factory=list)
+    seen_cards: dict[str, SkillCard] = field(default_factory=dict)
+    lost_card_ids: set[str] = field(default_factory=set)
     lost_count: int = 0
     discard_count: int = 0
     turn_types_seen: list[int] = field(default_factory=list)
@@ -191,6 +199,8 @@ class _LiveBattleTracker:
         self.max_hp = max(35, hp or 44)
         self.review = 0.0
         self.aggressive = 0.0
+        self.est_score = 0.0
+        self.last_turn_type = 1
         self.review_score_bonus = 0.0
         self.review_gain_bonus = 0.0
         self.score_mult_bonus = 0.0
@@ -201,6 +211,8 @@ class _LiveBattleTracker:
         self.unique_enchant_active = False
         self.timers_count = 0
         self.seen_card_ids.clear()
+        self.seen_cards.clear()
+        self.lost_card_ids.clear()
         self.lost_count = 0
         self.discard_count = 0
         self.turn_types_seen.clear()
@@ -225,8 +237,16 @@ class _LiveBattleTracker:
                 self.reset(remaining_turns, hp)
                 self.turn_types_seen.append(turn_type)
             elif remaining_turns < self.last_rem:
-                # Advanced to a new turn
+                # Advanced to a new turn: accrue end-of-turn Review auto-scoring
                 turns_passed = self.last_rem - remaining_turns
+                prev_mult = STAT_MULTS[max(0, min(2, self.last_turn_type))]
+                if self.review > 0:
+                    self.est_score += math.ceil(
+                        self.review
+                        * (1.0 + self.review_score_bonus)
+                        * prev_mult
+                        * (1.0 + self.score_mult_bonus)
+                    ) * turns_passed
                 self.review = max(0.0, self.review - turns_passed)
                 self.stamina_down_turns = max(0, self.stamina_down_turns - turns_passed)
                 self.cards_played_this_turn = 0
@@ -236,6 +256,7 @@ class _LiveBattleTracker:
                     self.kuyashisa_charges -= 1
                 self.turn_types_seen.append(turn_type)
                 self.last_rem = remaining_turns
+        self.last_turn_type = turn_type
         # Override drift-prone estimates with real live HUD readings whenever available
         if live_review is not None:
             self.review = float(live_review)
@@ -244,8 +265,10 @@ class _LiveBattleTracker:
 
     def observe_hand(self, hands: list[CardGameObject]) -> None:
         for h in hands:
-            if h.card is not None and h.card._id not in self.seen_card_ids:
-                self.seen_card_ids.append(h.card._id)
+            if h.card is not None:
+                if h.card._id not in self.seen_card_ids:
+                    self.seen_card_ids.append(h.card._id)
+                self.seen_cards[h.card._id] = h.card
 
     def record_played(self, card: SkillCard) -> None:
         self.cards_played_this_turn += 1
@@ -257,15 +280,23 @@ class _LiveBattleTracker:
         move = str(card.play_move_position_type or '')
         if 'Lost' in move:
             self.lost_count += 1
+            self.lost_card_ids.add(card._id)
         else:
             self.discard_count += 1
+        t_mult = STAT_MULTS[max(0, min(2, self.last_turn_type))] * (1.0 + self.score_mult_bonus)
         for pe in card.play_effects:
             eff = pe.produce_exam_effect
             if eff is None or eff.effect_type is None:
                 continue
             et = eff.effect_type
             v1 = float(eff.effect_value1 or 0)
-            if et == ProduceExamEffectType.ExamReview:
+            cnt = max(1, int(eff.effect_count or 1))
+            if et == ProduceExamEffectType.ExamLesson:
+                self.est_score += math.ceil(v1 * t_mult) * cnt
+            elif et == ProduceExamEffectType.ExamLessonDependExamReview:
+                base = self.review * (v1 / 1000.0) * (1.0 + self.review_score_bonus)
+                self.est_score += math.ceil(base * t_mult) * cnt
+            elif et == ProduceExamEffectType.ExamReview:
                 self.review += math.ceil(v1 * (1.0 + self.review_gain_bonus))
             elif et == ProduceExamEffectType.ExamReviewValueMultiple:
                 self.review = math.ceil(self.review * (1000.0 + v1) / 1000.0)
@@ -317,7 +348,7 @@ class _LiveBattleTracker:
         g[15] = min(3.0, cur_genki / 25.0)
         g[16] = min(4.0, self.review / 30.0)
         g[17] = min(3.0, self.aggressive / 15.0)
-        g[18] = 0.45 * (turn_idx / tot)  # rough score progress proxy
+        g[18] = math.log1p(max(0.0, self.est_score)) / 12.0
         g[19] = 0.5
         g[20] = min(2.0, self.cards_played_this_turn / 3.0)
 
@@ -357,6 +388,7 @@ class OnnxRLStrategy(AbstractBattleStrategy):
         self._fallback = ExpertSystemStrategy(is_exam=is_exam)
         self._tracker = _LiveBattleTracker()
         self._session: Any | None = None
+        self._mcts: LiveMCTSSearcher | None = None
         self._onnx_path: Path | None = Path(onnx_path) if onnx_path else resolve_default_onnx_path()
         self._telemetry_path: Path | None = None
         self._init_telemetry(telemetry_dir)
@@ -386,7 +418,13 @@ class OnnxRLStrategy(AbstractBattleStrategy):
                 str(self._onnx_path),
                 providers=['CPUExecutionProvider'],
             )
-            logger.info('Loaded ONNX RL battle policy: %s', self._onnx_path)
+            self._mcts = LiveMCTSSearcher(
+                self._session,
+                _encode_card_slot,
+                num_simulations=40,
+                max_depth=14,
+            )
+            logger.info('Loaded ONNX RL battle policy (+MCTS-40): %s', self._onnx_path)
         except Exception:
             logger.exception('Failed to load ONNX RL policy; falling back to V2 ExpertSystemStrategy.')
             self._session = None
@@ -466,16 +504,84 @@ class OnnxRLStrategy(AbstractBattleStrategy):
             total = float(probs.sum())
             if total > 0:
                 probs /= total
-            best_action = int(np.argmax(probs))
+            raw_best = int(np.argmax(probs))
+            best_action = raw_best
             val_est = float(val[0])
         except Exception:
             logger.exception('ONNX inference failed; falling back to V2 ExpertSystemStrategy.')
             return self._fallback.on_action(ctx)
 
+        mcts_visits: dict[int, int] | None = None
+        mcts_q: dict[int, float] | None = None
+        mcts_ms: float = 0.0
+        if (
+            self.is_exam
+            and self._mcts is not None
+            and len(playable_indices) >= 2
+            and all(h.card is not None for h in hands[:5])
+        ):
+            try:
+                t0 = time.perf_counter()
+                hand_cards = [h.card for h in hands[:5] if h.card is not None]
+                hand_ids = {c._id for c in hand_cards}
+                draw_pool = [
+                    c for cid, c in self._tracker.seen_cards.items()
+                    if cid not in hand_ids and cid not in self._tracker.lost_card_ids
+                ]
+                # Pad early-turn unknown deck with standard Kotone core Good Impression cards
+                if len(draw_pool) < 6:
+                    for fallback_id in (
+                        KOTONE_TRIGGER_CARD_ID,
+                        'p_card-02-men-2_060',  # オトメゴコロ
+                        'p_card-02-act-2_049',  # みんな大好き
+                        'p_card-02-men-2_056',  # 止められない想い
+                        'p_card-02-men-0_034',  # 笑顔の基本
+                        'p_card-02-men-0_035',  # 盛り上げの基本
+                    ):
+                        if fallback_id not in hand_ids and fallback_id not in self._tracker.lost_card_ids:
+                            fc = SkillCard.from_id(fallback_id)
+                            if fc is not None:
+                                draw_pool.append(fc)
+                root_sim = _SimState(
+                    total_turns=self._tracker.total_turns,
+                    remaining_turns=int(hud.remaining_turns or self._tracker.last_rem or 6),
+                    turn_type=turn_type,
+                    hp=int(hud.hp if hud.hp is not None else self._tracker.max_hp),
+                    max_hp=self._tracker.max_hp,
+                    genki=int(hud.genki if hud.genki is not None else 0),
+                    review=float(self._tracker.review),
+                    aggressive=float(self._tracker.aggressive),
+                    score=float(self._tracker.est_score),
+                    playable_left=1,
+                    cards_played_this_turn=self._tracker.cards_played_this_turn,
+                    review_score_bonus=self._tracker.review_score_bonus,
+                    review_gain_bonus=self._tracker.review_gain_bonus,
+                    score_mult_bonus=self._tracker.score_mult_bonus,
+                    stamina_down_turns=self._tracker.stamina_down_turns,
+                    kotone_pitem_charges=self._tracker.kotone_pitem_charges,
+                    kuyashisa_charges=self._tracker.kuyashisa_charges,
+                    unique_enchant_active=self._tracker.unique_enchant_active,
+                    timers_count=self._tracker.timers_count,
+                    hand=hand_cards,
+                    draw_pile=draw_pool,
+                    discard_pile=[],
+                    lost_count=self._tracker.lost_count,
+                )
+                best_action, mcts_visits, mcts_q = self._mcts.search(
+                    root_state=root_sim,
+                    root_priors=probs,
+                    root_mask=action_mask,
+                )
+                mcts_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            except Exception:
+                logger.exception('MCTS lookahead failed; keeping raw ONNX policy action.')
+                best_action = raw_best
+
         hand_names = [h.card.name if h.card else '?' for h in hands[:5]]
         chosen_name = 'SKIP' if best_action == 8 else hand_names[best_action]
         logger.info(
-            'RL ONNX: rem=%s hp=%s genki=%s rev=%s(hud=%s) agg=%s turn_attr=%d val=%.3f -> action=%d (%s) hand=%s',
+            'RL ONNX%s: rem=%s hp=%s genki=%s rev=%s(hud=%s) agg=%s turn_attr=%d val=%.3f -> action=%d (raw=%d, %s, %.1fms) hand=%s',
+            '+MCTS' if mcts_visits else '',
             hud.remaining_turns,
             hud.hp,
             hud.genki,
@@ -485,7 +591,9 @@ class OnnxRLStrategy(AbstractBattleStrategy):
             turn_type,
             val_est,
             best_action,
+            raw_best,
             chosen_name,
+            mcts_ms,
             hand_names,
         )
         self._log_step(
@@ -498,6 +606,7 @@ class OnnxRLStrategy(AbstractBattleStrategy):
                 'live_aggressive': hud.aggressive,
                 'turn_type': turn_type,
                 'est_review': round(self._tracker.review, 2),
+                'est_score': round(self._tracker.est_score, 1),
                 'kotone_pitem_left': self._tracker.kotone_pitem_charges,
                 'hand': [
                     {
@@ -510,7 +619,11 @@ class OnnxRLStrategy(AbstractBattleStrategy):
                 ],
                 'probs': [round(float(p), 4) for p in probs],
                 'value': round(val_est, 4),
+                'raw_action': raw_best,
                 'action': best_action,
+                'mcts_visits': mcts_visits,
+                'mcts_q': mcts_q,
+                'mcts_ms': mcts_ms,
                 'chosen': chosen_name,
             }
         )
