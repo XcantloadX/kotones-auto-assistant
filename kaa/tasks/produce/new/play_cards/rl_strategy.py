@@ -447,10 +447,13 @@ class OnnxRLStrategy(AbstractBattleStrategy):
         if not hands:
             return False
 
-        # If any playable card failed recognition, delegate cleanly to V2 fallback
+        # If all cards in hand are unplayable (e.g., 0 HP or 眠気), immediately click in-battle Skip (+2 HP Rest)!
         playable_indices = [i for i, c in enumerate(hands[:5]) if c.available]
         if not playable_indices:
-            return self._fallback.on_action(ctx)
+            logger.info('RL ONNX: 0 playable cards (HP exhausted / blocked) -> clicking in-battle SKIP (+2 HP Rest).')
+            x, y, w, h = SKIP_CARD_BUTTON.x, SKIP_CARD_BUTTON.y, SKIP_CARD_BUTTON.w, SKIP_CARD_BUTTON.h
+            device.click(x + w // 2, y + h // 2)
+            return True
         if any(hands[i].card is None for i in playable_indices):
             return self._fallback.on_action(ctx)
 

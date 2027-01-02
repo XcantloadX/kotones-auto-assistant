@@ -683,36 +683,86 @@ class ActionSelectContext(Context):
                     result.append(action)
                     buttons.append(obj)
 
-            # 课程与 SP 课程的处理
-            # 三个课程一定都有或都没有
+            # 课程与 SP 课程的处理（容忍部分按钮被 SP 徽章/低体力变暗遮挡，绝不用 require() 导致崩溃）
             vo = AnyOf[
                 R.InProduce.ButtonPracticeVocal,
                 R.InProduce.ButtonPracticeVocalHif
             ].find()
-            if vo is not None:
-                vo_sp = da_sp = vi_sp = False
-                da = AnyOf[
-                    R.InProduce.ButtonPracticeDance,
-                    R.InProduce.ButtonPracticeDanceHif
-                ].require()
-                vi = AnyOf[
-                    R.InProduce.ButtonPracticeVisual,
-                    R.InProduce.ButtonPracticeVisualHif
-                ].require()
-                sp_list = R.InProduce.IconSp.find_all()
-                for cur_sp in sp_list:
-                    if cur_sp.rect.center[0] < vo.rect.center[0]:
-                        vo_sp = True
-                    if vo.rect.center[0] < cur_sp.rect.center[0] < da.rect.center[0]:
-                        da_sp = True
-                    if da.rect.center[0] < cur_sp.rect.center[0] < vi.rect.center[0]:
-                        vi_sp = True
+            da = AnyOf[
+                R.InProduce.ButtonPracticeDance,
+                R.InProduce.ButtonPracticeDanceHif
+            ].find()
+            vi = AnyOf[
+                R.InProduce.ButtonPracticeVisual,
+                R.InProduce.ButtonPracticeVisualHif
+            ].find()
 
-                buttons.extend([da, vo, vi])
-                result.append(ProduceAction.DANCE_SP if da_sp else ProduceAction.DANCE)
-                result.append(ProduceAction.VOCAL_SP if vo_sp else ProduceAction.VOCAL)
-                result.append(ProduceAction.VISUAL_SP if vi_sp else ProduceAction.VISUAL)
+            lesson_entries: list[tuple[ProduceAction, ProduceAction, GameObject]] = []
+            if da is not None:
+                lesson_entries.append((ProduceAction.DANCE, ProduceAction.DANCE_SP, da))
+            if vo is not None:
+                lesson_entries.append((ProduceAction.VOCAL, ProduceAction.VOCAL_SP, vo))
+            if vi is not None:
+                lesson_entries.append((ProduceAction.VISUAL, ProduceAction.VISUAL_SP, vi))
+
+            if lesson_entries:
+                img_now = device.screenshot()
+                sp_list = R.InProduce.IconSp.find_all()
+                # 判断每个课程按钮的 SP 归属与红色“体力不足（不可点击）”标识
+                for normal_act, sp_act, btn_obj in lesson_entries:
+                    cx = btn_obj.rect.center[0]
+                    # 课程卡片宽约 175px，其右上角体力消耗数字位于 y=915..965, x=cx+15..cx+95
+                    unaffordable = False
+                    if img_now is not None and img_now.ndim == 3 and img_now.shape[0] >= 965:
+                        rx1 = max(0, cx + 15)
+                        rx2 = min(img_now.shape[1], cx + 95)
+                        cost_patch = img_now[915:965, rx1:rx2].astype('int16')
+                        red_px = int(
+                            ((cost_patch[:, :, 2] > 180) & (cost_patch[:, :, 1] < 65) & (cost_patch[:, :, 0] < 65)).sum()
+                        )
+                        if red_px >= 60:
+                            unaffordable = True
+                    if unaffordable:
+                        logger.info("Skipping unaffordable lesson %s (red stamina cost detected).", normal_act.name)
+                        continue
+                    is_sp = any(abs(sp.rect.center[0] - (cx - 70)) < 65 for sp in sp_list)
+                    buttons.append(btn_obj)
+                    result.append(sp_act if is_sp else normal_act)
             return result, buttons
+
+    @eval_once
+    def fetch_stamina(self) -> tuple[int | None, int | None, float]:
+        """读取行动页顶部当前体力 (cur, max, bar_ratio)。"""
+        import re
+        import numpy as np
+        from kaa.tasks.produce.new.play_cards.page import _dddd
+
+        screen = device.screenshot()
+        if screen is None or screen.ndim != 3 or screen.shape[0] < 100 or screen.shape[1] < 460:
+            return None, None, 1.0
+
+        # 1. 顶部彩色体力条填充占比（纯像素，0.05ms，OCR 失灵时也能兜底）
+        bar = screen[22:36, 275:452].astype(np.int16)
+        sat = np.maximum(np.maximum(bar[:, :, 2], bar[:, :, 1]), bar[:, :, 0]) - np.minimum(
+            np.minimum(bar[:, :, 2], bar[:, :, 1]), bar[:, :, 0]
+        )
+        bar_ratio = float((sat.mean(axis=0) > 45).mean())
+
+        # 2. 白色描边数字 "cur/max" OCR（如 "4/45"）
+        crop = screen[50:92, 330:455]
+        white = ((crop[:, :, 0] > 205) & (crop[:, :, 1] > 205) & (crop[:, :, 2] > 205)).astype(np.uint8) * 255
+        inv = cv2.resize(255 - white, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_LINEAR)
+        cur_hp: int | None = None
+        max_hp: int | None = None
+        ok, buf = cv2.imencode('.png', inv)
+        if ok:
+            txt = _dddd().classification(buf.tobytes()) or ''
+            m = re.search(r'(\d+)\s*/\s*(\d+)', txt)
+            if m:
+                c_val, m_val = int(m.group(1)), int(m.group(2))
+                if 0 <= c_val <= m_val and 10 <= m_val <= 150:
+                    cur_hp, max_hp = c_val, m_val
+        return cur_hp, max_hp, bar_ratio
 
     @eval_once
     def fetch_sensei_tip(self) -> ProduceAction | None:

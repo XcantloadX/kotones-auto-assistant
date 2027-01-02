@@ -211,13 +211,27 @@ class HifPlayStrategy(StandardStrategy, HifProduceStrategy):
             top_stat = stat_order[0]
             primary_stats = set(base_order[:2])
 
-            # 1. 优先 SP 课程（除非老师明确推荐休息）
-            #    按当前实测三维加成% + 主副属性比值平衡（Da/Vi > 1.45 自动切副属性）+ 防溢出排序！
-            if produce_solution().data.prefer_lesson_ap and ctx.has_sp_lesson():
-                if recommend == ProduceAction.REST and ProduceAction.REST in availables:
+            # 0. 低体力硬保护（优先于 SP 与主副比值切课，彻底避免体力耗尽仍强点课程或卡死）
+            if ProduceAction.REST in availables:
+                cur_hp, max_hp, bar_ratio = ctx.fetch_stamina()
+                low_hp = (
+                    (cur_hp is not None and (cur_hp <= 10 or (max_hp is not None and max_hp > 0 and cur_hp / max_hp <= 0.25)))
+                    or (cur_hp is None and bar_ratio <= 0.22)
+                )
+                if low_hp or recommend == ProduceAction.REST:
+                    logger.info(
+                        'Choosing REST (stamina=%s/%s, bar=%.0f%%, sensei=%s).',
+                        cur_hp,
+                        max_hp,
+                        bar_ratio * 100.0,
+                        recommend.name if recommend else None,
+                    )
                     ctx.commit(ProduceAction.REST)
                     return
 
+            # 1. 优先 SP 课程（低体力/老师推荐休息已在上方拦截）
+            #    按当前实测三维加成% + 主副属性比值平衡（Da/Vi > 1.45 自动切副属性）+ 防溢出排序！
+            if produce_solution().data.prefer_lesson_ap and ctx.has_sp_lesson():
                 # 1a. 若比值未失衡且老师推荐的是前二主属性出 SP，跟进；若比值已触发切副属性则严格按平衡序选
                 ratio_flipped = stat_order[0] != base_order[0]
                 rec_sp = _lesson_to_sp(recommend)
