@@ -515,6 +515,10 @@ def _is_hif_pitem_dialog() -> bool:
     return (
         ocr.find(contains('Pアイテムを選択'), rect=Rect(60, 580, 600, 90)) is not None
         or ocr.find(contains('カスタム後を選択'), rect=Rect(60, 660, 600, 90)) is not None
+        or (
+            ocr.find(contains('カスタマイズ確認'), rect=Rect(20, 400, 220, 80)) is not None
+            and ocr.find(contains('実行する'), rect=Rect(220, 1020, 280, 120)) is not None
+        )
     )
 
 
@@ -541,22 +545,27 @@ class PItemSelectContext(Context):
             device.click(positions[index])
             sleep(0.5)
             device.screenshot()
-            btn = R.InProduce.AcquireBtnDisabled.find()
-            if btn:
-                sleep(0.3)
-                btn.click()
-                sleep(2)
-                logger.debug(f"Clicked Acquire button for PItem: {positions[index]}")
-            elif acquire_txt := (
-                ocr.find(contains('受け取る'), rect=Rect(220, 1020, 280, 120))
-                or ocr.find(contains('実行する'), rect=Rect(220, 1020, 280, 120))
-            ):
-                sleep(0.3)
-                device.click(acquire_txt)
-                sleep(2)
-                logger.debug(f"Clicked OCR confirm for HIF PItem: {positions[index]}")
+            if is_hif_pitem:
+                acquire_txt = (
+                    ocr.find(contains('受け取る'), rect=Rect(220, 1020, 280, 120))
+                    or ocr.find(contains('実行する'), rect=Rect(220, 1020, 280, 120))
+                )
+                if acquire_txt:
+                    sleep(0.3)
+                    device.click(acquire_txt)
+                    sleep(2)
+                    logger.debug(f"Clicked OCR confirm for HIF PItem: {positions[index]}")
+                else:
+                    break
             else:
-                break
+                btn = R.InProduce.AcquireBtnDisabled.find()
+                if btn:
+                    sleep(0.3)
+                    btn.click()
+                    sleep(2)
+                    logger.debug(f"Clicked Acquire button for PItem: {positions[index]}")
+                else:
+                    break
             device.screenshot()
             if not (R.InProduce.TextPItem.exists() or _is_hif_pitem_dialog()):
                 break
