@@ -19,6 +19,7 @@ from kaa.tasks import R
 from kaa.tasks.common import skip
 from kaa.tasks.produce.shared.cards import CardDetectResult, do_cards
 from kaa.tasks.produce.new.play_cards.expert_strategy import ExpertSystemStrategy, evaluate_card_for_draft
+from kaa.tasks.produce.new.play_cards.rl_strategy import OnnxRLStrategy
 from kaa.db.auto_eval import get_idol_pitem_triggers
 from kaa.kaa_context import produce_solution
 from kaa.config.const import ProduceAction
@@ -111,6 +112,8 @@ def _build_battle_strategy(threshold_predicate, *, is_exam: bool = True):
         return BandaiStrategy(threshold_predicate)
     if battle_strategy == 'expert':
         return ExpertSystemStrategy(is_exam=is_exam)
+    if battle_strategy == 'rl':
+        return OnnxRLStrategy(is_exam=is_exam)
     raise UnrecoverableError(f'Unknown produce battle strategy: {battle_strategy}')
 
 class StandardStrategy(ProduceStrategy):

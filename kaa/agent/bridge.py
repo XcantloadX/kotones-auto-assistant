@@ -748,7 +748,7 @@ class AgentBridge:
         memory_set: int | None = None,
         use_note_boost: bool | None = None,
         use_pt_boost: bool | None = None,
-        battle_strategy: Literal['bandai', 'expert'] | None = None,
+        battle_strategy: Literal['bandai', 'expert', 'rl'] | None = None,
         produce_strategy: Literal['normal', 'withdraw_main'] | None = None,
         prefer_lesson_ap: bool | None = None,
         self_study_lesson: Literal['dance', 'visual', 'vocal'] | None = None,
@@ -905,7 +905,7 @@ class AgentBridge:
         self,
         *,
         card_index: int | None = None,
-        strategy: Literal['expert', 'bandai'] = 'expert',
+        strategy: Literal['expert', 'bandai', 'rl'] = 'expert',
     ) -> dict[str, object]:
         with self._lock, self.device_session() as dev:
             from kaa.tasks.produce.new.play_cards.expert_strategy import ExpertSystemStrategy
@@ -929,8 +929,14 @@ class AgentBridge:
                 strat = ExpertSystemStrategy()
                 acted = strat.on_action(ctx)
                 return {'strategy': 'expert', 'acted': bool(acted)}
+            if strategy == 'rl':
+                from kaa.tasks.produce.new.play_cards.rl_strategy import OnnxRLStrategy
 
-            raise ValueError("Only card_index or strategy='expert' is supported for single-step battle.")
+                strat = OnnxRLStrategy()
+                acted = strat.on_action(ctx)
+                return {'strategy': 'rl', 'acted': bool(acted)}
+
+            raise ValueError("Only card_index or strategy in ('expert', 'rl') is supported for single-step battle.")
 
     def _attach_job_logger(self) -> None:
         root = logging.getLogger()
@@ -1059,9 +1065,10 @@ class AgentBridge:
         auto_set_memory: bool | None = None,
         use_note_boost: bool | None = None,
         use_pt_boost: bool | None = None,
-        battle_strategy: Literal['bandai', 'expert'] | None = None,
+        battle_strategy: Literal['bandai', 'expert', 'rl'] | None = None,
         produce_strategy: Literal['normal', 'withdraw_main'] | None = None,
         prefer_lesson_ap: bool | None = None,
+        use_ap_drink: bool | None = None,
         async_mode: bool = False,
     ) -> dict[str, object]:
         target_count = max_runs if drain_ap else count
@@ -1071,6 +1078,11 @@ class AgentBridge:
                 f'Requested {target_count} runs exceeds policy limit {self.policy.max_produce_runs_per_call}.',
             )
 
+        effective_ap_drink = (
+            use_ap_drink
+            if use_ap_drink is not None
+            else (False if not self.policy.allow_ap_drink else None)
+        )
         cfg_res = self.configure_produce(
             idol=idol,
             scenario=scenario,
@@ -1082,7 +1094,7 @@ class AgentBridge:
             produce_strategy=produce_strategy,
             prefer_lesson_ap=prefer_lesson_ap,
             produce_count=target_count,
-            use_ap_drink=False if not self.policy.allow_ap_drink else None,
+            use_ap_drink=effective_ap_drink,
         )
 
         if not fallback_regular_on_low_ap or not drain_ap:

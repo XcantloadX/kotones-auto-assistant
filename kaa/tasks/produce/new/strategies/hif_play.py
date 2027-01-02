@@ -21,6 +21,7 @@ from kaa.kaa_context import produce_session, produce_solution
 from kaa.tasks.produce.shared.cards import CardDetectResult, do_cards
 from kaa.tasks.produce.shared.common import use_strict_card_detection
 from kaa.tasks.produce.new.play_cards.expert_strategy import ExpertSystemStrategy
+from kaa.tasks.produce.new.play_cards.rl_strategy import OnnxRLStrategy
 
 from .base import HifProduceStrategy
 from .standard import StandardStrategy, _build_battle_strategy, _lesson_to_sp, _matches
@@ -260,12 +261,21 @@ class HifPlayStrategy(StandardStrategy, HifProduceStrategy):
                 and R.Common.ButtonNext.find()
             )
 
-        # HIF 剧本（选拔赛/正赛）游戏内无万代黄框推荐卡提示，强制使用 V2 ExpertSystemStrategy 打牌
+        # HIF 剧本（选拔赛/正赛）游戏内无万代黄框推荐卡提示：
+        # 当配置 battle_strategy='rl' 时启用训练好的 ONNX 强化学习策略（含 V2 自动兜底与实机校准日志），
+        # 否则使用 V2 ExpertSystemStrategy 打牌。
+        strat_name = produce_solution().data.battle_strategy
+        strategy = (
+            OnnxRLStrategy(is_exam=True)
+            if strat_name == 'rl'
+            else ExpertSystemStrategy(is_exam=True)
+        )
+        logger.info('HIF exam battle strategy: %s (%s).', strat_name, type(strategy).__name__)
         do_cards(
             True,
             threshold_predicate,
             end_predicate,
-            battle_strategy=ExpertSystemStrategy(is_exam=True),
+            battle_strategy=strategy,
         )
 
         # 推进至中场休息或结算页面（由 ProduceController 接管后续 HIF_ROUND_INTERVAL / PRODUCE_END）

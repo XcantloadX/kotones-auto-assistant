@@ -282,7 +282,7 @@ def list_tasks_cmd(ctx: click.Context) -> None:
 @click.option('--memory-set', type=int, default=None)
 @click.option('--note-boost/--no-note-boost', default=None, help='Enable/disable left boost item (event/note boost).')
 @click.option('--pt-boost/--no-pt-boost', default=None, help='Enable/disable right boost item (support Pt boost).')
-@click.option('--battle-strategy', type=click.Choice(['expert', 'bandai']), default=None)
+@click.option('--battle-strategy', type=click.Choice(['expert', 'bandai', 'rl']), default=None)
 @click.option('--produce-strategy', type=click.Choice(['normal', 'withdraw_main']), default=None)
 @click.option('--prefer-sp/--no-prefer-sp', default=None)
 @click.option('--self-study', type=click.Choice(['vocal', 'dance', 'visual']), default=None)
@@ -299,7 +299,7 @@ def configure_produce_cmd(
     memory_set: int | None,
     note_boost: bool | None,
     pt_boost: bool | None,
-    battle_strategy: Literal['expert', 'bandai'] | None,
+    battle_strategy: Literal['expert', 'bandai', 'rl'] | None,
     produce_strategy: Literal['normal', 'withdraw_main'] | None,
     prefer_sp: bool | None,
     self_study: Literal['vocal', 'dance', 'visual'] | None,
@@ -348,9 +348,10 @@ def run_tasks_cmd(ctx: click.Context, task_ids: tuple[str, ...], override_safety
 @click.option('--scenario', default=None)
 @click.option('--note-boost/--no-note-boost', default=None)
 @click.option('--pt-boost/--no-pt-boost', default=None)
-@click.option('--battle-strategy', type=click.Choice(['expert', 'bandai']), default=None)
+@click.option('--battle-strategy', type=click.Choice(['expert', 'bandai', 'rl']), default=None)
 @click.option('--produce-strategy', type=click.Choice(['normal', 'withdraw_main']), default=None)
 @click.option('--prefer-sp/--no-prefer-sp', default=None)
+@click.option('--use-ap-drink', is_flag=True, default=False, help='Explicitly allow consuming AP drinks (never jewels) when AP is insufficient.')
 @click.pass_context
 def run_produce_cmd(
     ctx: click.Context,
@@ -362,12 +363,15 @@ def run_produce_cmd(
     scenario: str | None,
     note_boost: bool | None,
     pt_boost: bool | None,
-    battle_strategy: Literal['expert', 'bandai'] | None,
+    battle_strategy: Literal['expert', 'bandai', 'rl'] | None,
     produce_strategy: Literal['normal', 'withdraw_main'] | None,
     prefer_sp: bool | None,
+    use_ap_drink: bool,
 ) -> None:
     """Run automated produce loops using Kotone's produce engine."""
     bridge = _make_bridge(ctx)
+    if use_ap_drink:
+        bridge.policy.allow_ap_drink = True
     _run_safely(
         ctx,
         lambda: bridge.run_produce(
@@ -382,6 +386,7 @@ def run_produce_cmd(
             battle_strategy=battle_strategy,
             produce_strategy=produce_strategy,
             prefer_lesson_ap=prefer_sp,
+            use_ap_drink=True if use_ap_drink else None,
             async_mode=False,
         ),
     )
@@ -397,9 +402,9 @@ def inspect_battle_cmd(ctx: click.Context) -> None:
 
 @agent_cli.command(name='step-battle')
 @click.option('--card-index', type=int, default=None)
-@click.option('--strategy', type=click.Choice(['expert']), default='expert')
+@click.option('--strategy', type=click.Choice(['expert', 'rl']), default='expert')
 @click.pass_context
-def step_battle_cmd(ctx: click.Context, card_index: int | None, strategy: Literal['expert']) -> None:
+def step_battle_cmd(ctx: click.Context, card_index: int | None, strategy: Literal['expert', 'rl']) -> None:
     """Play a single battle turn by card index or expert strategy."""
     bridge = _make_bridge(ctx)
     _run_safely(ctx, lambda: bridge.step_produce_battle(card_index=card_index, strategy=strategy))
