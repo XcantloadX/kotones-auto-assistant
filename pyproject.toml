@@ -54,6 +54,8 @@ dev = [
 
 [project.scripts]
 kaa = "kaa.main.cli:main"
+kaa-agent = "kaa.agent.cli:main"
+kaa-mcp = "kaa.agent.mcp_server:main"
 
 [tool.hatch.metadata.hooks.custom]
 path = "hatch_meta.py"

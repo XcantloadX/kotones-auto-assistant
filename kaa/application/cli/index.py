@@ -156,8 +156,21 @@ def task_list(ctx: click.Context) -> None:
         click.echo(f'  * {spec.id}: {spec.name}\n    {spec.description.strip()}')
 
 
+from kaa.agent.cli import agent_cli
+from kaa.agent.mcp_server import main as mcp_main
+
+cli.add_command(agent_cli, name='agent')
+
+
+@cli.command(name='mcp')
+def mcp_cmd() -> None:
+    """Start the Stdio MCP server for AI agents."""
+    mcp_main()
+
+
 def main() -> None:
-    click.echo(f'Arguments: {sys.argv}')
+    if len(sys.argv) < 2 or sys.argv[1] not in ('agent', 'mcp'):
+        click.echo(f'Arguments: {sys.argv}')
     cli()
 
 
