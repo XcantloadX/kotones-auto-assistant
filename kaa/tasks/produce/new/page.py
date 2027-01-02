@@ -177,9 +177,7 @@ class _SceneCheckMixin:
 
         # P道具选择（兼容「初」与 HIF 选拔赛「獲得するPアイテムを選択してください」）
         logger.verbose("Check PItem select...")
-        if R.InProduce.TextPItem.exists() or (
-            ocr.find(contains('Pアイテムを選択'), rect=Rect(60, 580, 600, 90)) is not None
-        ):
+        if R.InProduce.TextPItem.exists() or _is_hif_pitem_dialog():
             return Scene(SceneType.SELECT_PITEM)
 
         # P饮料选择
@@ -513,6 +511,13 @@ class CardSelectContext(Context):
             else:
                 break
 
+def _is_hif_pitem_dialog() -> bool:
+    return (
+        ocr.find(contains('Pアイテムを選択'), rect=Rect(60, 580, 600, 90)) is not None
+        or ocr.find(contains('カスタム後を選択'), rect=Rect(60, 660, 600, 90)) is not None
+    )
+
+
 class PItemSelectContext(Context):
     """PItem 选择对话框。
 
@@ -524,9 +529,9 @@ class PItemSelectContext(Context):
         return ['0', '1', '2']  # TODO: HARD CODED
 
     def commit(self, index: int):
-        is_hif_pitem = ocr.find(contains('Pアイテムを選択'), rect=Rect(60, 580, 600, 90)) is not None
+        is_hif_pitem = _is_hif_pitem_dialog()
         positions = (
-            [Rect(70, 760, 160, 200), Rect(280, 760, 160, 200), Rect(490, 760, 160, 200)]
+            [Rect(70, 780, 160, 200), Rect(280, 780, 160, 200), Rect(490, 780, 160, 200)]
             if is_hif_pitem
             else PITEM_POSTIONS
         )
@@ -542,18 +547,18 @@ class PItemSelectContext(Context):
                 btn.click()
                 sleep(2)
                 logger.debug(f"Clicked Acquire button for PItem: {positions[index]}")
-            elif acquire_txt := ocr.find(contains('受け取る'), rect=Rect(220, 1020, 280, 120)):
+            elif acquire_txt := (
+                ocr.find(contains('受け取る'), rect=Rect(220, 1020, 280, 120))
+                or ocr.find(contains('実行する'), rect=Rect(220, 1020, 280, 120))
+            ):
                 sleep(0.3)
                 device.click(acquire_txt)
                 sleep(2)
-                logger.debug(f"Clicked OCR 受け取る for HIF PItem: {positions[index]}")
+                logger.debug(f"Clicked OCR confirm for HIF PItem: {positions[index]}")
             else:
                 break
             device.screenshot()
-            if not (
-                R.InProduce.TextPItem.exists()
-                or ocr.find(contains('Pアイテムを選択'), rect=Rect(60, 580, 600, 90)) is not None
-            ):
+            if not (R.InProduce.TextPItem.exists() or _is_hif_pitem_dialog()):
                 break
 
 
