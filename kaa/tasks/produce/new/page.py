@@ -1064,6 +1064,15 @@ class ConsultContext(Context):
                 purchase_clicked = True
                 continue
 
+            # P物品触发子界面（如秋千「ゆうじょーのきろく」买好印象卡后立即弹出强化/删除/选卡界面）时立刻交还主调度
+            if (
+                R.InProduce.IconTitleSkillCardEnhance.exists()
+                or R.InProduce.IconTitleSkillCardRemoval.exists()
+                or R.InProduce.TextSkillCard.exists()
+            ):
+                logger.info("Consult interrupted by P-item card dialog; returning to dispatch.")
+                return
+
             # 已离开相談页面则结束（状态判定，需连续命中以容忍抖动）
             if not R.InProduce.IconTitleConsult.exists():
                 exit_missing += 1
@@ -1073,9 +1082,11 @@ class ConsultContext(Context):
                 continue
             exit_missing = 0
 
-            # 购买已确认则尝试结束相談
+            # 购买已确认则尝试结束相談；若结束按钮被「〇〇を強化しました」等P物品弹窗遮挡则点击弹窗关闭
             if purchase_confirmed:
-                R.InProduce.ButtonEndConsult.try_click()
+                if not R.InProduce.ButtonEndConsult.try_click():
+                    device.click(360, 1000)
+                    sleep(0.5)
                 continue
 
             # 仍未确认购买：重复点击目标条目以触发对话框
