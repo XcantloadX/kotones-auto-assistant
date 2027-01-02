@@ -74,6 +74,8 @@ class BattleState:
     pitem_triggers_used: dict[str, int] = field(default_factory=dict)
 
     def sync_turn(self, remaining_turns: int) -> None:
+        if remaining_turns <= 0 or remaining_turns > 20:
+            return
         if self.last_remaining_turns is None:
             self.last_remaining_turns = remaining_turns
             return
@@ -271,7 +273,11 @@ class ExpertSystemStrategy(AbstractBattleStrategy):
             logger.info('No playable cards available, fallback to recommended card detection.')
             return False
 
-        remaining_turns = _default(ctx.fetch_remaining_turns(), 6)
+        raw_turns = ctx.fetch_remaining_turns()
+        if raw_turns is not None and 1 <= raw_turns <= 20:
+            remaining_turns = raw_turns
+        else:
+            remaining_turns = self.state.last_remaining_turns if self.state.last_remaining_turns is not None else 6
         hp = _default(ctx.fetch_hp(), 20)
         genki = _default(ctx.fetch_stamina(), 0)
         self.state.sync_turn(remaining_turns)

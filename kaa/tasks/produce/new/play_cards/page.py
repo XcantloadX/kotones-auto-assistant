@@ -15,6 +15,8 @@ from kaa.tasks.produce.new.page import eval_once
 
 logger = logging.getLogger(__name__)
 HUD_HEIGHT = 226
+_EXAM_TURN_DIAL_BOX = Rect(32, 69, 58, 44)
+_MAX_VALID_REMAINING_TURNS = 20
 
 
 @lru_cache(maxsize=1)
@@ -46,6 +48,31 @@ def _fetch_int(box: Rect) -> int | None:
     nums = _digits_from_image(crop)
     return nums[0] if nums else None
 
+
+def _has_exam_turn_dial(screen: MatLike) -> bool:
+    if screen is None or screen.ndim != 3 or screen.shape[0] < 113 or screen.shape[1] < 90:
+        return False
+    sub = screen[75:108, 38:84].astype('int16')
+    b = sub[:, :, 0]
+    g = sub[:, :, 1]
+    r = sub[:, :, 2]
+    navy_ratio = float(((b > r + 15) & (r < 75) & (g < 75) & (b < 110)).mean())
+    return navy_ratio >= 0.30
+
+
+def _fetch_remaining_turns(screen: MatLike | None = None) -> int | None:
+    if screen is None:
+        screen = device.screenshot()
+    box = _EXAM_TURN_DIAL_BOX if _has_exam_turn_dial(screen) else R.InProduce.InLesson.BoxRemainingTurns
+    crop = screen[box.y1:box.y2, box.x1:box.x2]
+    nums = _digits_from_image(crop)
+    if not nums:
+        return None
+    val = nums[0]
+    if 1 <= val <= _MAX_VALID_REMAINING_TURNS:
+        return val
+    return None
+
 class HudInfo(NamedTuple):
     remaining_turns: int | None
     hp: int | None
@@ -63,7 +90,7 @@ class LessonBattleContext:
     @eval_once
     def fetch_remaining_turns(self) -> int | None:
         """获取剩余回合数"""
-        return _fetch_int(R.InProduce.InLesson.BoxRemainingTurns)
+        return _fetch_remaining_turns()
     
     @eval_once
     def fetch_hp(self) -> int | None:
@@ -77,7 +104,7 @@ class LessonBattleContext:
     
     @eval_once
     def fetch_all(self):
-        remaining_turns = _fetch_int(R.InProduce.InLesson.BoxRemainingTurns)
+        remaining_turns = _fetch_remaining_turns()
         hp = _fetch_int(R.InProduce.InLesson.BoxHp)
         genki = _fetch_int(R.InProduce.InLesson.BoxGenki)
         return HudInfo(remaining_turns, hp, genki)
