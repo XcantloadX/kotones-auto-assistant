@@ -1191,6 +1191,13 @@ _REVIEW_EFFECTS = frozenset({
     ProduceExamEffectType.ExamBlockDependExamReview,
 })
 
+_GENKI_NUKE_EFFECTS = frozenset({
+    ProduceExamEffectType.ExamLessonDependBlock,
+    ProduceExamEffectType.ExamLessonDependExamCardPlayAggressive,
+    ProduceExamEffectType.ExamLessonDependBlockConsumptionSum,
+    ProduceExamEffectType.ExamLessonDependBlockAndSearchCount,
+})
+
 _AGGRESSIVE_GENKI_EFFECTS = frozenset({
     ProduceExamEffectType.ExamCardPlayAggressive,
     ProduceExamEffectType.ExamAggressiveAdditive,
@@ -1223,52 +1230,69 @@ def evaluate_card_for_draft(
     archetype: ProduceExamEffectType | None = None,
     skin_id: str | None = None,
 ) -> float:
-    """Static card quality estimator for drafting (peak-phase value + strict archetype purity)."""
+    """Static card quality estimator for drafting (archetype-accurate state + zero Genki/Shield leaks)."""
+    eff_archetype = archetype or resolve_archetype(skin_id, card.plan_type)
     strat = ExpertSystemStrategy(is_exam=True)
-    # Evaluate each card at its natural peak phase (ignoring early-turn "hold until late" penalties
-    # so late-game finishers like キラメキ/キセキの魔法/手拍子 aren't penalized when drafting!).
+    # Use archetype-accurate HP/Genki/Buff snapshots so off-archetype nukes (e.g. Genki-nukes in Review)
+    # NEVER receive inflated phantom scores from fake high Genki/Aggressive!
+    is_review_arch = eff_archetype == ProduceExamEffectType.ExamReview
+    is_agg_arch = eff_archetype == ProduceExamEffectType.ExamCardPlayAggressive
+
     early = strat.evaluate_card(
         card,
         remaining_turns=6,
-        hp=20,
-        genki=8,
+        hp=22,
+        genki=3 if is_review_arch else 10,
         playable_count=3,
-        archetype_override=archetype,
+        archetype_override=eff_archetype,
         skin_id_override=skin_id,
         ignore_hold_override=True,
     )
-    strat.state.est_review = 25.0
-    strat.state.est_aggressive = 12.0
-    strat.state.est_lesson_buff = 12.0
-    strat.state.est_param_buff = 8.0
+    strat.state.est_review = 25.0 if is_review_arch else 1.0
+    strat.state.est_aggressive = 1.0 if is_review_arch else (16.0 if is_agg_arch else 4.0)
+    strat.state.est_lesson_buff = 12.0 if not (is_review_arch or is_agg_arch) else 0.0
+    strat.state.est_param_buff = 8.0 if not (is_review_arch or is_agg_arch) else 0.0
     late = strat.evaluate_card(
         card,
         remaining_turns=2,
-        hp=18,
-        genki=15,
+        hp=20,
+        genki=4 if is_review_arch else (24 if is_agg_arch else 10),
         playable_count=3,
-        archetype_override=archetype,
+        archetype_override=eff_archetype,
         skin_id_override=skin_id,
         ignore_hold_override=True,
     )
     score = max(early, late)
 
-    # Strict single-archetype purity guard: prevent mixing Genki/Aggressive cards into Review decks
-    # (and vice versa) unless the card is a P-item trigger or universal tempo/extra-turn staple.
-    eff_archetype = archetype or resolve_archetype(skin_id, card.plan_type)
+    # Strict single-archetype purity guard:
+    # NEVER allow Genki-nukes (元气弹) or pure Shield/Aggressive (叠盾/干劲) cards to bypass via +1 action/Draw!
     pitem_card_ids: set[str] = set()
     if skin_id:
         for spec in get_idol_pitem_triggers(skin_id):
             pitem_card_ids.update(spec.target_card_ids)
 
-    if card._id not in pitem_card_ids and card.plan_type != 'ProducePlanType_Common':
+    if card._id not in pitem_card_ids:
         etypes = _card_all_effect_types(card)
-        has_universal = bool(etypes & _UNIVERSAL_TEMPO_EFFECTS)
-        if eff_archetype == ProduceExamEffectType.ExamReview:
-            if not (etypes & _REVIEW_EFFECTS) and not has_universal:
-                score -= 22000.0
-        elif eff_archetype == ProduceExamEffectType.ExamCardPlayAggressive:
-            if not (etypes & _AGGRESSIVE_GENKI_EFFECTS) and not has_universal:
-                score -= 22000.0
+        has_review = bool(etypes & _REVIEW_EFFECTS)
+        has_genki_nuke = bool(etypes & _GENKI_NUKE_EFFECTS)
+        has_agg_shield = bool(etypes & _AGGRESSIVE_GENKI_EFFECTS)
+        has_extra_turn = ProduceExamEffectType.ExamExtraTurn in etypes
+        has_pure_tempo = bool(etypes & _UNIVERSAL_TEMPO_EFFECTS) and not has_agg_shield
+
+        if is_review_arch:
+            # 1. Hard-ban ALL 元气弹 / 干劲斩杀 cards with no Review effect (even if they draw/+1 action!)
+            if has_genki_nuke and not has_review:
+                score -= 110000.0
+            # 2. Hard-ban Logic-plan pure 叠盾 / 干劲 cards with no Review effect (except pure ExtraTurn)
+            elif card.plan_type != 'ProducePlanType_Common' and not has_review and not has_extra_turn and not has_pure_tempo:
+                score -= 95000.0
+            # 3. Demote Common pure-shield cards that lack +1 action/draw
+            elif card.plan_type == 'ProducePlanType_Common' and has_agg_shield and not has_review and not (etypes & _UNIVERSAL_TEMPO_EFFECTS):
+                score -= 35000.0
+        elif is_agg_arch:
+            if has_review and not has_agg_shield and not has_extra_turn:
+                score -= 75000.0
+            elif card.plan_type != 'ProducePlanType_Common' and not has_agg_shield and not has_extra_turn and not bool(etypes & _UNIVERSAL_TEMPO_EFFECTS):
+                score -= 60000.0
 
     return score

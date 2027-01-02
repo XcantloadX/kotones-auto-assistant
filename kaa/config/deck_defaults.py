@@ -161,9 +161,7 @@ DEFAULT_DECKS: dict[ProduceExamEffectType, CardDeck] = {
                 'p_card-02-men-2_111',  # 成長痛 (Switch SR)
                 'p_card-02-men-2_054',  # 本番前夜
                 'p_card-02-men-2_060',  # オトメゴコロ
-                'p_card-02-men-2_057',  # ゆめみごこち
                 'p_card-00-men-2_012',  # アイドル宣言
-                'p_card-00-men-3_003',  # アイドル魂
                 'p_card-00-men-3_005',  # 仕切り直し
                 'p_card-02-men-2_056',  # 止められない想い
                 'p_card-02-act-2_048',  # キラメキ
@@ -183,9 +181,7 @@ DEFAULT_DECKS: dict[ProduceExamEffectType, CardDeck] = {
             ],
             [
                 'p_card-02-men-2_050',  # 幸せな時間
-                'p_card-00-men-1_007',  # ファーストステップ
-                'p_card-00-men-3_012',  # テレビ出演
-                'p_card-00-men-3_011',  # 叶えたい夢
+                'p_card-00-men-3_003',  # アイドル魂 (通用再动+抗异常)
             ],
         ],
     ),

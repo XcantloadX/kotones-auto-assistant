@@ -210,7 +210,9 @@ class StandardStrategy(ProduceStrategy):
             ranked = sorted(cards, key=_draft_key)
             best = ranked[0]
             best_tier, neg_val = _draft_key(best)
-            if best.card is not None and (best_tier < 999 or -neg_val > 2500.0):
+            # 只要至少识别出 1 张卡，永远严格采用我们的单流派排序结果（即使 3 张全是差牌也选最不伤卡组的那张，
+            # 绝不退回到万代内置推荐导致误拿元气弹/叠盾混轴牌！）
+            if best.card is not None:
                 logger.info(
                     'Selecting card %s (%s, adj_tier=%d, adj_score=%.1f, owned=%d).',
                     best.card._id,
