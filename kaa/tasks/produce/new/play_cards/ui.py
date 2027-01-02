@@ -148,9 +148,9 @@ def locate_cards(img: MatLike):
             from kaa.db.sqlite import select
             ic = IdolCard.from_skin_id(sess.idol_card)
             if ic is not None:
-                row = select('SELECT planType FROM IdolCard WHERE id = ?', (ic.id,))
+                row = select('SELECT planType FROM IdolCard WHERE id = ?', ic.id)
                 if row:
-                    active_plan = row[0][0]
+                    active_plan = row[0]
     except Exception:
         active_plan = None
 
