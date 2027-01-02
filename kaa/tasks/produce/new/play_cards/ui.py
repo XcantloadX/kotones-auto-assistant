@@ -126,6 +126,54 @@ def _locate_letters(img: MatLike) -> list[Rect]:
     _show_rects('letters', img, results2)
     return results2
 
+def _detect_card_upgrade_count(img: MatLike, letter: Rect) -> int:
+    """Fast (~0.2 ms) trailing '+' / '++' / '+++' counter on the card's white title bar.
+
+    Walks connected ink components (both dark gray text and H.I.F. cyan custom '+')
+    from right to left so internal characters like '十' are never miscounted.
+    """
+    if img is None or img.ndim != 3:
+        return 0
+    h_img, w_img = img.shape[:2]
+    y1 = max(0, letter.y2 + 4)
+    y2 = min(h_img, letter.y2 + 32)
+    x1 = max(0, letter.center.x - 84)
+    x2 = min(w_img, letter.center.x + 84)
+    if y2 - y1 < 10 or x2 - x1 < 20:
+        return 0
+    strip = img[y1:y2, x1:x2]
+    gray = cv2.cvtColor(strip, cv2.COLOR_BGR2GRAY)
+    b, g, r = strip[:, :, 0].astype('int16'), strip[:, :, 1].astype('int16'), strip[:, :, 2].astype('int16')
+    cyan_ink = (b > 165) & (g > 110) & (r < 115)
+    ink = ((gray < 180) | cyan_ink).astype('uint8')
+    n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(ink)
+    if n_labels <= 1:
+        return 0
+    # Order meaningful text components right-to-left by right edge (x + w)
+    comps = []
+    for lbl in range(1, n_labels):
+        cx, cy, cw, ch, area = stats[lbl]
+        if area < 12 or cw < 3 or ch < 5:
+            continue
+        comps.append((cx + cw, lbl, cx, cy, cw, ch, area))
+    comps.sort(key=lambda t: t[0], reverse=True)
+    plus_count = 0
+    for _, lbl, cx, cy, cw, ch, area in comps:
+        if 7 <= cw <= 18 and 7 <= ch <= 18 and abs(cw - ch) <= 3:
+            sub = (labels[cy:cy + ch, cx:cx + cw] == lbl)
+            corners = int(sub[0, 0]) + int(sub[0, -1]) + int(sub[-1, 0]) + int(sub[-1, -1])
+            mid_row = float(sub[ch // 2, :].mean())
+            mid_col = float(sub[:, cw // 2].mean())
+            fill = float(sub.mean())
+            if corners == 0 and mid_row >= 0.72 and mid_col >= 0.72 and fill <= 0.65:
+                plus_count += 1
+                if plus_count >= 3:
+                    break
+                continue
+        break
+    return plus_count
+
+
 def locate_cards(img: MatLike):
     letters = _locate_letters(img)
     # 根据字母的位置，计算出左半边卡面的范围
@@ -161,13 +209,14 @@ def locate_cards(img: MatLike):
         card_img = img[y:y+h, x:x+w]
         result_list = skill_cards_db().query(card_img, k=8, threshold=150)
         available = color.find(img, '#7a7d7d', rect=letter) is None
+        upgrade_count = _detect_card_upgrade_count(img, letter)
         picked_result = None
         picked_db_card = None
         for cand in result_list:
             cand_id = cand.key.removesuffix('.png')
             for c in CharacterId:
                 cand_id = cand_id.removesuffix('-' + c.value)
-            cand_card = SkillCard.from_asset_id(cand_id)
+            cand_card = SkillCard.from_asset_id(cand_id, upgrade_count=upgrade_count)
             if picked_result is None:
                 picked_result = cand
                 picked_db_card = cand_card

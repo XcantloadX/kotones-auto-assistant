@@ -205,32 +205,42 @@ class _LiveBattleTracker:
         self.discard_count = 0
         self.turn_types_seen.clear()
 
-    def sync(self, remaining_turns: int | None, hp: int | None, turn_type: int) -> None:
+    def sync(
+        self,
+        remaining_turns: int | None,
+        hp: int | None,
+        turn_type: int,
+        *,
+        live_review: int | None = None,
+        live_aggressive: int | None = None,
+    ) -> None:
         if hp is not None and hp > self.max_hp:
             self.max_hp = hp
-        if remaining_turns is None or not (1 <= remaining_turns <= 20):
-            return
-        if self.last_rem is None:
-            self.reset(remaining_turns, hp)
-            self.turn_types_seen.append(turn_type)
-            return
-        if remaining_turns > self.last_rem + 2:
-            # New exam/audition started!
-            self.reset(remaining_turns, hp)
-            self.turn_types_seen.append(turn_type)
-            return
-        if remaining_turns < self.last_rem:
-            # Advanced to a new turn
-            turns_passed = self.last_rem - remaining_turns
-            self.review = max(0.0, self.review - turns_passed)
-            self.stamina_down_turns = max(0, self.stamina_down_turns - turns_passed)
-            self.cards_played_this_turn = 0
-            self.score_mult_bonus = 0.0
-            if turn_type == 1 and self.kuyashisa_charges > 0:
-                self.score_mult_bonus = 0.5
-                self.kuyashisa_charges -= 1
-            self.turn_types_seen.append(turn_type)
-            self.last_rem = remaining_turns
+        if remaining_turns is not None and 1 <= remaining_turns <= 20:
+            if self.last_rem is None:
+                self.reset(remaining_turns, hp)
+                self.turn_types_seen.append(turn_type)
+            elif remaining_turns > self.last_rem + 2:
+                # New exam/audition started!
+                self.reset(remaining_turns, hp)
+                self.turn_types_seen.append(turn_type)
+            elif remaining_turns < self.last_rem:
+                # Advanced to a new turn
+                turns_passed = self.last_rem - remaining_turns
+                self.review = max(0.0, self.review - turns_passed)
+                self.stamina_down_turns = max(0, self.stamina_down_turns - turns_passed)
+                self.cards_played_this_turn = 0
+                self.score_mult_bonus = 0.0
+                if turn_type == 1 and self.kuyashisa_charges > 0:
+                    self.score_mult_bonus = 0.5
+                    self.kuyashisa_charges -= 1
+                self.turn_types_seen.append(turn_type)
+                self.last_rem = remaining_turns
+        # Override drift-prone estimates with real live HUD readings whenever available
+        if live_review is not None:
+            self.review = float(live_review)
+        if live_aggressive is not None:
+            self.aggressive = float(live_aggressive)
 
     def observe_hand(self, hands: list[CardGameObject]) -> None:
         for h in hands:
@@ -417,7 +427,13 @@ class OnnxRLStrategy(AbstractBattleStrategy):
             except Exception:
                 pass
         turn_type = _detect_turn_attribute(img)
-        self._tracker.sync(hud.remaining_turns, hud.hp, turn_type)
+        self._tracker.sync(
+            hud.remaining_turns,
+            hud.hp,
+            turn_type,
+            live_review=hud.review,
+            live_aggressive=hud.aggressive,
+        )
         self._tracker.observe_hand(hands)
 
         global_obs = self._tracker.build_global_obs(
@@ -459,12 +475,14 @@ class OnnxRLStrategy(AbstractBattleStrategy):
         hand_names = [h.card.name if h.card else '?' for h in hands[:5]]
         chosen_name = 'SKIP' if best_action == 8 else hand_names[best_action]
         logger.info(
-            'RL ONNX: rem=%s hp=%s genki=%s turn_attr=%d est_rev=%.1f val=%.3f -> action=%d (%s) hand=%s',
+            'RL ONNX: rem=%s hp=%s genki=%s rev=%s(hud=%s) agg=%s turn_attr=%d val=%.3f -> action=%d (%s) hand=%s',
             hud.remaining_turns,
             hud.hp,
             hud.genki,
+            round(self._tracker.review, 1),
+            hud.review,
+            hud.aggressive,
             turn_type,
-            self._tracker.review,
             val_est,
             best_action,
             chosen_name,
@@ -476,6 +494,8 @@ class OnnxRLStrategy(AbstractBattleStrategy):
                 'rem': hud.remaining_turns,
                 'hp': hud.hp,
                 'genki': hud.genki,
+                'live_review': hud.review,
+                'live_aggressive': hud.aggressive,
                 'turn_type': turn_type,
                 'est_review': round(self._tracker.review, 2),
                 'kotone_pitem_left': self._tracker.kotone_pitem_charges,

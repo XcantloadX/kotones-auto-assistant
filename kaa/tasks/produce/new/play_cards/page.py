@@ -90,10 +90,75 @@ def _fetch_genki(screen: MatLike | None = None) -> int | None:
     box = _EXAM_GENKI_BOX if _has_exam_turn_dial(screen) else R.InProduce.InLesson.BoxGenki
     return _fetch_int(box, screen)
 
+
+def _white_digits_from_crop(crop: MatLike) -> int | None:
+    """Extract white outlined HUD numbers (robust against bright sky/stage backgrounds)."""
+    if crop is None or crop.size == 0 or crop.ndim != 3:
+        return None
+    white_mask = (
+        (crop[:, :, 0] > 210)
+        & (crop[:, :, 1] > 210)
+        & (crop[:, :, 2] > 210)
+    ).astype('uint8') * 255
+    nums = _digits_from_image(255 - white_mask)
+    if nums:
+        return nums[0]
+    nums_raw = _digits_from_image(crop)
+    return nums_raw[0] if nums_raw else None
+
+
+def _fetch_review(screen: MatLike | None = None) -> int | None:
+    """Read live Good Impression (好印象) stack count from left-side slot 0 on Logic exams."""
+    if screen is None:
+        screen = device.screenshot()
+    if screen is None or screen.ndim != 3 or screen.shape[0] < 365 or screen.shape[1] < 140:
+        return None
+    if not _has_exam_turn_dial(screen):
+        return None
+    icon = screen[235:285, 18:72].astype('int16')
+    blue_px = int(((icon[:, :, 0] > 180) & (icon[:, :, 0] - icon[:, :, 2] > 55) & (icon[:, :, 1] > 110)).sum())
+    if blue_px < 600:
+        # Faded white thumbs-up icon => active Logic exam with 0 Good Impression
+        white_px = int(((icon[:, :, 0] > 225) & (icon[:, :, 1] > 225) & (icon[:, :, 2] > 225)).sum())
+        return 0 if white_px >= 120 else None
+    val = _white_digits_from_crop(screen[262:296, 54:112])
+    if val is not None and 0 <= val <= 300:
+        return val
+    return None
+
+
+def _fetch_aggressive(screen: MatLike | None = None) -> int | None:
+    """Read live Motivation (やる気) stack count from left-side slot 1 when present."""
+    if screen is None:
+        screen = device.screenshot()
+    if screen is None or screen.ndim != 3 or screen.shape[0] < 365 or screen.shape[1] < 140:
+        return None
+    if not _has_exam_turn_dial(screen):
+        return None
+    icon = screen[298:348, 18:72].astype('int16')
+    blue_px = int(((icon[:, :, 0] > 180) & (icon[:, :, 0] - icon[:, :, 2] > 55) & (icon[:, :, 1] > 110)).sum())
+    if blue_px < 600:
+        return None
+    # Guard against timed buffs (e.g. '1ターン 50%') sliding into slot 1:
+    # timed buffs have white text in the UPPER-right (y=300..324, x=76..135); stack counters do not.
+    upper_right = screen[300:324, 76:135]
+    upper_white = int(
+        ((upper_right[:, :, 0] > 220) & (upper_right[:, :, 1] > 220) & (upper_right[:, :, 2] > 220)).sum()
+    )
+    if upper_white > 140:
+        return None
+    val = _white_digits_from_crop(screen[326:360, 54:112])
+    if val is not None and 0 <= val <= 200:
+        return val
+    return None
+
+
 class HudInfo(NamedTuple):
     remaining_turns: int | None
     hp: int | None
     genki: int | None
+    review: int | None = None
+    aggressive: int | None = None
 
 def _screenshot_hud() -> MatLike:
     screen = device.screenshot()
@@ -125,7 +190,9 @@ class LessonBattleContext:
         remaining_turns = _fetch_remaining_turns(screen)
         hp = _fetch_hp(screen)
         genki = _fetch_genki(screen)
-        return HudInfo(remaining_turns, hp, genki)
+        review = _fetch_review(screen)
+        aggressive = _fetch_aggressive(screen)
+        return HudInfo(remaining_turns, hp, genki, review, aggressive)
     
     @eval_once
     def fetch_hands(self):

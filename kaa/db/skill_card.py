@@ -514,20 +514,38 @@ class SkillCard:
         )
 
     @classmethod
-    def from_asset_id(cls, asset_id: str) -> 'SkillCard | None':
+    def from_asset_id(cls, asset_id: str, upgrade_count: int = 0) -> 'SkillCard | None':
         """
-        根据 asset_id 查询 SkillCard。
+        根据 asset_id 与 upgrade_count 查询 SkillCard（若指定强化等级不存在则回退至 0 级）。
         """
-        row = select(f'{PRODUCE_CARD_SELECT} WHERE assetId = ?;', asset_id)
+        if upgrade_count > 0:
+            row = select(
+                f'{PRODUCE_CARD_SELECT} WHERE assetId = ? AND upgradeCount = ?;',
+                asset_id,
+                upgrade_count,
+            )
+            if row is not None:
+                effect_map = _load_exam_effects_from_rows([row])
+                return cls._from_row(row, effect_map)
+        row = select(f'{PRODUCE_CARD_SELECT} WHERE assetId = ? ORDER BY upgradeCount ASC;', asset_id)
         if row is None:
             return None
         effect_map = _load_exam_effects_from_rows([row])
         return cls._from_row(row, effect_map)
 
     @classmethod
-    def from_id(cls, card_id: str) -> 'SkillCard | None':
-        """根据 id 查询 SkillCard。"""
-        row = select(f'{PRODUCE_CARD_SELECT} WHERE id = ?;', card_id)
+    def from_id(cls, card_id: str, upgrade_count: int = 0) -> 'SkillCard | None':
+        """根据 id 与 upgrade_count 查询 SkillCard（若指定强化等级不存在则回退至 0 级）。"""
+        if upgrade_count > 0:
+            row = select(
+                f'{PRODUCE_CARD_SELECT} WHERE id = ? AND upgradeCount = ?;',
+                card_id,
+                upgrade_count,
+            )
+            if row is not None:
+                effect_map = _load_exam_effects_from_rows([row])
+                return cls._from_row(row, effect_map)
+        row = select(f'{PRODUCE_CARD_SELECT} WHERE id = ? ORDER BY upgradeCount ASC;', card_id)
         if row is None:
             return None
         effect_map = _load_exam_effects_from_rows([row])
