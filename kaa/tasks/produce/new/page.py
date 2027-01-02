@@ -175,9 +175,11 @@ class _SceneCheckMixin:
         if R.InProduce.TextSkillCard.exists():
             return Scene(SceneType.SELECT_CARD)
 
-        # P道具选择
+        # P道具选择（兼容「初」与 HIF 选拔赛「獲得するPアイテムを選択してください」）
         logger.verbose("Check PItem select...")
-        if R.InProduce.TextPItem.exists():
+        if R.InProduce.TextPItem.exists() or (
+            ocr.find(contains('Pアイテムを選択'), rect=Rect(60, 580, 600, 90)) is not None
+        ):
             return Scene(SceneType.SELECT_PITEM)
 
         # P饮料选择
@@ -522,18 +524,36 @@ class PItemSelectContext(Context):
         return ['0', '1', '2']  # TODO: HARD CODED
 
     def commit(self, index: int):
-        positions = PITEM_POSTIONS
+        is_hif_pitem = ocr.find(contains('Pアイテムを選択'), rect=Rect(60, 580, 600, 90)) is not None
+        positions = (
+            [Rect(70, 760, 160, 200), Rect(280, 760, 160, 200), Rect(490, 760, 160, 200)]
+            if is_hif_pitem
+            else PITEM_POSTIONS
+        )
         if index < 0 or index >= len(positions):
             raise ValueError(f"Invalid PItem index: {index}")
         for _ in Loop():
             device.click(positions[index])
+            sleep(0.5)
+            device.screenshot()
             btn = R.InProduce.AcquireBtnDisabled.find()
             if btn:
-                sleep(0.5)
+                sleep(0.3)
                 btn.click()
                 sleep(2)
                 logger.debug(f"Clicked Acquire button for PItem: {positions[index]}")
+            elif acquire_txt := ocr.find(contains('受け取る'), rect=Rect(220, 1020, 280, 120)):
+                sleep(0.3)
+                device.click(acquire_txt)
+                sleep(2)
+                logger.debug(f"Clicked OCR 受け取る for HIF PItem: {positions[index]}")
             else:
+                break
+            device.screenshot()
+            if not (
+                R.InProduce.TextPItem.exists()
+                or ocr.find(contains('Pアイテムを選択'), rect=Rect(60, 580, 600, 90)) is not None
+            ):
                 break
 
 
