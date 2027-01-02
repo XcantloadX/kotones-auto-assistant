@@ -534,14 +534,42 @@ def _is_hif_pitem_dialog() -> bool:
 
 
 class PItemSelectContext(Context):
-    """PItem 选择对话框。
+    """PItem 选择 / H.I.F. 客制化强化对话框。
 
-    前置：位于 PItem 选择对话框页面 \n
+    前置：位于 PItem 选择或 H.I.F. カスタム後を選択 / カスタマイズ確認 页面
     """
+
+    # 预览文本 OCR 区域（覆盖 H.I.F. P物品 / 客制化预览描述卡片）
+    _HIF_DESC_RECT = Rect(30, 180, 660, 490)
+    _STD_DESC_RECT = Rect(30, 260, 660, 420)
 
     @eval_once
     def fecth_available_pitems(self) -> list[str]:
-        return ['0', '1', '2']  # TODO: HARD CODED
+        return ['0', '1', '2']
+
+    def _pick_best_index(self, positions: list[Rect], is_hif_pitem: bool) -> int:
+        from kaa.tasks.produce.new.play_cards.card_ops import score_pitem_option_text
+
+        session = produce_session()
+        desc_rect = self._HIF_DESC_RECT if is_hif_pitem else self._STD_DESC_RECT
+        best_idx = 0
+        best_score = -1e9
+        for idx, pos in enumerate(positions):
+            device.click(pos)
+            sleep(0.4)
+            device.screenshot()
+            try:
+                texts = ocr.ocr(rect=desc_rect)
+                joined = ' '.join(t.text for t in texts)
+            except Exception:
+                joined = ''
+            sc = score_pitem_option_text(joined, session=session)
+            logger.info('PItem option #%d score=%.1f text=%s', idx, sc, joined[:90])
+            if sc > best_score:
+                best_score = sc
+                best_idx = idx
+        logger.info('PItem smart picker selected option #%d (score=%.1f).', best_idx, best_score)
+        return best_idx
 
     def commit(self, index: int):
         is_hif_pitem = _is_hif_pitem_dialog()
@@ -552,9 +580,21 @@ class PItemSelectContext(Context):
         )
         if index < 0 or index >= len(positions):
             raise ValueError(f"Invalid PItem index: {index}")
+
+        is_confirm_only = is_hif_pitem and (
+            ocr.find(contains('カスタマイズ確認'), rect=Rect(20, 400, 220, 80)) is not None
+        )
+        chosen_idx = index
+        if not is_confirm_only and len(positions) >= 2:
+            try:
+                chosen_idx = self._pick_best_index(positions, is_hif_pitem)
+            except Exception:
+                logger.warning('PItem smart OCR scoring failed; falling back to index=%d.', index, exc_info=True)
+                chosen_idx = index
+
         for _ in Loop():
             if not (is_hif_pitem and ocr.find(contains('カスタマイズ確認'), rect=Rect(20, 400, 220, 80)) is not None):
-                device.click(positions[index])
+                device.click(positions[chosen_idx])
                 sleep(0.5)
                 device.screenshot()
             if is_hif_pitem:
@@ -566,7 +606,7 @@ class PItemSelectContext(Context):
                     sleep(0.3)
                     device.click(acquire_txt.original_rect)
                     sleep(2)
-                    logger.debug(f"Clicked OCR confirm for HIF PItem: {positions[index]}")
+                    logger.debug(f"Clicked OCR confirm for HIF PItem #{chosen_idx}: {positions[chosen_idx]}")
                 else:
                     break
             else:
@@ -575,7 +615,7 @@ class PItemSelectContext(Context):
                     sleep(0.3)
                     btn.click()
                     sleep(2)
-                    logger.debug(f"Clicked Acquire button for PItem: {positions[index]}")
+                    logger.debug(f"Clicked Acquire button for PItem #{chosen_idx}: {positions[chosen_idx]}")
                 else:
                     break
             device.screenshot()
@@ -1080,18 +1120,49 @@ class SkillFullScreenDialogContext(Context):
 
     @eval_once
     def fetch_cards(self):
-        cards = (
+        """定位全屏卡片网格中的所有候选卡并按阅读顺序排序（不再只截断 cards[0]）。"""
+        raw = (
             R.InProduce.A.q(region=self.card_area).find_all()
             + R.InProduce.M.q(region=self.card_area).find_all()
         )
-        if not cards:
+        if not raw:
             raise UnrecoverableError("No skill card found in the specified area.")
-        cards.sort(key=lambda x: x.rect.top_left)
-        return [cards[0]]
+        # 去重同一张卡附近重复命中的 A/M 图标
+        raw.sort(key=lambda x: (x.rect.y1 // 40, x.rect.x1))
+        deduped: list[GameObject] = []
+        for go in raw:
+            if any(
+                abs(go.rect.center.x - prev.rect.center.x) < 35
+                and abs(go.rect.center.y - prev.rect.center.y) < 35
+                for prev in deduped
+            ):
+                continue
+            deduped.append(go)
+        return deduped
+
+    def _recognize_all(self, card_objects: list[GameObject]) -> list[tuple[GameObject, SkillCard | None]]:
+        """批量识别对话框内所有候选卡面对应的 SkillCard。"""
+        img = device.screenshot()
+        h, w = img.shape[:2]
+        recognized: list[tuple[GameObject, SkillCard | None]] = []
+        for go in card_objects:
+            lr = go.rect
+            x1 = max(0, lr.center.x - 60)
+            y1 = max(0, lr.y1 - 105)
+            x2 = min(w, lr.center.x + 60)
+            y2 = min(h, lr.y2)
+            card: SkillCard | None = None
+            if x2 - x1 >= 30 and y2 - y1 >= 30:
+                try:
+                    card = match_card_region(img[y1:y2, x1:x2])
+                except Exception:
+                    card = None
+            recognized.append((go, card))
+        return recognized
 
     def commit(self, index: int):
         cards = self.fetch_cards()
-        cards[0].click()
+        cards[min(index, len(cards) - 1)].click()
         self.confirm_btn.wait().click()
         sleep(1)
 
@@ -1106,24 +1177,41 @@ class SkillCardEnhanceContext(SkillFullScreenDialogContext):
         raise NotImplementedError
 
     def commit(self, index: int = 0):
-        """遍历多张卡，尝试点击每张卡并点强化按钮，直到成功为止。"""
-        if index != 0:
-            raise NotImplementedError("SkillCardEnhanceContext.commit only supports index=0 for now.")
+        """识别整屏候选卡，按真实 DB 强化增益（card+ vs card）+ 核心优先级从高到低依次强化。"""
+        from kaa.tasks.produce.new.play_cards.card_ops import score_card_for_enhance
+
         cards = self.fetch_cards()
         if not cards:
             logger.info("No skill cards found for enhance")
             return
 
-        # 从右侧开始尝试（反序）
-        for card in reversed(cards):
-            device.click(card)
-            sleep(0.5)
+        session = produce_session()
+        recognized = self._recognize_all(cards)
+        scored = [
+            (score_card_for_enhance(card, session), go, card)
+            for go, card in recognized
+        ]
+        scored.sort(key=lambda item: item[0], reverse=True)
+        logger.info(
+            'SkillCardEnhance ranked %d candidates: %s',
+            len(scored),
+            [(c.name if c else '?', round(sc, 1)) for sc, _, c in scored[:6]],
+        )
+
+        # 按价值从高到低逐张点击，自动跳过已强化（ButtonEnhance 灰置）的卡片
+        for sc, go, card in scored:
+            device.click(go)
+            sleep(0.45)
             device.screenshot()
             if R.InProduce.ButtonEnhance.q(enabled=True, threshold=0.7).try_click():
                 sleep(0.5)
-                logger.debug("Enhance button clicked for a card.")
-                break
-        logger.debug("Handle skill card enhance finished.")
+                logger.info(
+                    'Enhanced top priority card: %s (enhance_score=%.1f).',
+                    card.name if card else 'unknown',
+                    sc,
+                )
+                return
+        logger.warning('No enhanceable card triggered ButtonEnhance after checking all %d cards.', len(scored))
 
 
 class SkillCardRemovalContext(SkillFullScreenDialogContext):
@@ -1131,18 +1219,33 @@ class SkillCardRemovalContext(SkillFullScreenDialogContext):
         super().__init__(page, controller, R.InProduce.ButtonRemove)
 
     def commit(self, index: int = 0):
-        if index != 0:
-            raise NotImplementedError("SkillCardRemovalContext.commit only supports index=0 for now.")
+        """识别整屏候选卡，专删烦恼卡 > 可重复基本白卡 > 混轴废牌，严禁误删核心 SSR/专属卡。"""
+        from kaa.tasks.produce.new.play_cards.card_ops import score_card_for_removal
+
         cards = self.fetch_cards()
         if not cards:
             logger.info("No skill cards found for removal")
             return
 
-        if index < 0 or index >= len(cards):
-            target = cards[0]
-        else:
-            target = cards[index]
+        session = produce_session()
+        recognized = self._recognize_all(cards)
+        scored = [
+            (score_card_for_removal(card, session), go, card)
+            for go, card in recognized
+        ]
+        scored.sort(key=lambda item: item[0], reverse=True)
+        logger.info(
+            'SkillCardRemoval ranked %d candidates (highest=delete first): %s',
+            len(scored),
+            [(c.name if c else '?', round(sc, 1)) for sc, _, c in scored[:6]],
+        )
 
+        best_sc, target, best_card = scored[0]
+        logger.info(
+            'Removing card: %s (removal_score=%.1f).',
+            best_card.name if best_card else 'unknown',
+            best_sc,
+        )
         device.click(target)
         for _ in Loop():
             if R.InProduce.ButtonRemove.try_click():
@@ -1158,16 +1261,17 @@ class SkillCardChangeContext(SkillFullScreenDialogContext):
 
     @override
     def commit(self, index: int):
-        raise ValueError('Call commit_stage1 or commit_stage2 instead of commit for SkillCardRemovalContext.')
+        raise ValueError('Call commit_stage1 or commit_stage2 instead of commit for SkillCardChangeContext.')
 
     def commit_stage1(self, index: int = 0):
-        """提交阶段1，选择新的卡牌。"""
-        if index != 0:
-            raise NotImplementedError("SkillCardChangeContext.commit only supports index=0 for now.")
+        """提交阶段1：识别所有可选新卡，优先拿高价值同流派新卡（含边际递减）。"""
+        from kaa.tasks.produce.new.play_cards.card_ops import score_card_for_change_pick
 
+        session = produce_session()
+        picked_once = False
         for _ in Loop():
             if R.InProduce.DialogCardChange1.ButtonNext.q(enabled=True).try_click():
-                logger.debug("Change button clicked.")
+                logger.debug("Change stage 1 next button clicked.")
                 sleep(1)
             elif R.InProduce.DialogCardChange2.Title.exists():
                 logger.debug("Skill card change stage 2 detected.")
@@ -1178,34 +1282,59 @@ class SkillCardChangeContext(SkillFullScreenDialogContext):
                     + R.InProduce.M.q(threshold=0.65, region=R.InProduce.DialogCardChange1.BoxCardLetters).find_all()
                 )
                 if not letters:
-                    logger.error('SkillCardChangeContext stage 1 not cards found')
+                    logger.error('SkillCardChangeContext stage 1 no cards found')
                     return []
-                device.click(letters[0])
+                recognized = self._recognize_all(letters)
+                ranked = sorted(
+                    recognized,
+                    key=lambda item: score_card_for_change_pick(item[1], session),
+                )
+                best_go, best_card = ranked[0]
+                if not picked_once:
+                    logger.info(
+                        'SkillCardChange stage 1 picked new card: %s (candidates=%s)',
+                        best_card.name if best_card else '?',
+                        [c.name if c else '?' for _, c in ranked],
+                    )
+                    if session is not None and best_card is not None:
+                        session.record_acquired_card(best_card)
+                    picked_once = True
+                device.click(best_go)
                 sleep(1)
 
     def commit_stage2(self, index: int = 0):
-        """提交阶段2，选择被替换的卡牌。"""
-        if index != 0:
-            raise NotImplementedError("SkillCardChangeContext.commit only supports index=0 for now.")
+        """提交阶段2：识别整屏手牌库，专挑最差的基础白卡/废牌去替换，绝不换掉核心卡。"""
+        from kaa.tasks.produce.new.play_cards.card_ops import score_card_for_removal
+
         cards = self.fetch_cards()
         if not cards:
             logger.info("No skill cards found for changing")
             return
 
-        if index < 0 or index >= len(cards):
-            target = cards[0]
-        else:
-            target = cards[index]
+        session = produce_session()
+        recognized = self._recognize_all(cards)
+        scored = [
+            (score_card_for_removal(card, session), go, card)
+            for go, card in recognized
+        ]
+        scored.sort(key=lambda item: item[0], reverse=True)
+        best_sc, target, best_card = scored[0]
+        logger.info(
+            'SkillCardChange stage 2 replacing worst card: %s (removal_score=%.1f, top=%s)',
+            best_card.name if best_card else '?',
+            best_sc,
+            [(c.name if c else '?', round(sc, 1)) for sc, _, c in scored[:5]],
+        )
 
         device.click(target)
         for _ in Loop():
             if R.InProduce.DialogCardChange2.ButtonConfirm.try_click():
-                logger.debug("Change button clicked.")
+                logger.debug("Change confirm clicked.")
                 sleep(1)
             elif R.InProduce.DialogCardChangeConfirm.TItle.exists():
                 logger.debug("Skill card change confirm dialog detected.")
                 if R.InProduce.DialogCardChangeConfirm.ButtonConfirm.try_click():
-                    logger.debug("Change confirm button clicked.")
+                    logger.debug("Change final confirm clicked.")
                     sleep(1)
             else:
                 break
