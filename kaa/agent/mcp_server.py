@@ -5,7 +5,7 @@ import os
 import sys
 from typing import Callable, TypedDict
 
-from .bridge import AgentBridge, DEFAULT_AGENT_PROFILE, ScreenshotImplName, dump_json
+from .bridge import AgentBridge, DEFAULT_AGENT_PROFILE, ScreenshotImplName, dump_json, isolate_json_stdout
 from .safety import SafetyPolicy, SafetyViolationError
 
 SERVER_NAME = 'kotones-auto-assistant'
@@ -45,16 +45,20 @@ TOOLS: list[ToolSpec] = [
     },
     {
         'name': 'gakumas_set_backend',
-        'description': 'Switch DMM Win32 capture/input backend between windows_background_cursor (default, no focus steal), windows_background, and windows_native (foreground).',
+        'description': 'Persistently switch agent device/capture backend between MuMu12 (device_type="mumu12v5", screenshot_impl="nemu_ipc" for 100% cursorless true background) and DMM PC (device_type="dmm", screenshot_impl="windows_background_cursor"|"windows_background"|"windows_native").',
         'inputSchema': {
             'type': 'object',
             'properties': {
+                'device_type': {
+                    'type': 'string',
+                    'enum': ['mumu12v5', 'dmm'],
+                },
                 'screenshot_impl': {
                     'type': 'string',
-                    'enum': ['windows_background_cursor', 'windows_background', 'windows_native'],
+                    'enum': ['nemu_ipc', 'auto', 'windows_background_cursor', 'windows_background', 'windows_native'],
                 },
+                'instance_id': {'type': 'string'},
             },
-            'required': ['screenshot_impl'],
         },
     },
     {
@@ -269,12 +273,15 @@ class StdioMcpServer:
     def _get_bridge(self) -> AgentBridge:
         if self._bridge is None:
             profile = os.environ.get('KAA_AGENT_PROFILE', DEFAULT_AGENT_PROFILE)
-            backend_env = os.environ.get('KAA_AGENT_BACKEND', 'windows_background_cursor')
-            backend: ScreenshotImplName = (
+            device_env = os.environ.get('KAA_AGENT_DEVICE', '')
+            device_type = device_env if device_env in ('dmm', 'mumu12v5') else None
+            backend_env = os.environ.get('KAA_AGENT_BACKEND', '')
+            backend: ScreenshotImplName | None = (
                 backend_env
-                if backend_env in ('windows_background_cursor', 'windows_background', 'windows_native')
-                else 'windows_background_cursor'
+                if backend_env in ('windows_background_cursor', 'windows_background', 'windows_native', 'nemu_ipc', 'auto')
+                else None
             )
+            instance_id = os.environ.get('KAA_AGENT_INSTANCE_ID') or None
             policy = SafetyPolicy(
                 allow_gacha=os.environ.get('KAA_ALLOW_GACHA', '').lower() == 'true',
                 allow_jewel_spend=os.environ.get('KAA_ALLOW_JEWEL_SPEND', '').lower() == 'true',
@@ -282,7 +289,13 @@ class StdioMcpServer:
                 allow_shop_purchase=os.environ.get('KAA_ALLOW_SHOP_PURCHASE', '').lower() == 'true',
                 allow_ap_drink=os.environ.get('KAA_ALLOW_AP_DRINK', '').lower() == 'true',
             )
-            self._bridge = AgentBridge(profile_name=profile, screenshot_impl=backend, policy=policy)
+            self._bridge = AgentBridge(
+                profile_name=profile,
+                device_type=device_type,  # type: ignore[arg-type]
+                screenshot_impl=backend,
+                instance_id=instance_id,
+                policy=policy,
+            )
         return self._bridge
 
     def _dispatch_tool(self, name: str, args: dict[str, object]) -> dict[str, object]:
@@ -297,7 +310,11 @@ class StdioMcpServer:
                 x=int(args['x']) if args.get('x') is not None else None,
                 y=int(args['y']) if args.get('y') is not None else None,
             ),
-            'gakumas_set_backend': lambda: bridge.set_backend_mode(str(args['screenshot_impl'])),  # type: ignore[arg-type]
+            'gakumas_set_backend': lambda: bridge.set_backend_mode(
+                str(args['screenshot_impl']) if args.get('screenshot_impl') else None,  # type: ignore[arg-type]
+                device_type=str(args['device_type']) if args.get('device_type') else None,  # type: ignore[arg-type]
+                instance_id=str(args['instance_id']) if args.get('instance_id') else None,
+            ),
             'gakumas_screenshot': lambda: bridge.screenshot(
                 output_path=str(args['output_path']) if args.get('output_path') else None,
                 include_ocr=bool(args.get('include_ocr', False)),
@@ -466,7 +483,7 @@ class StdioMcpServer:
             datefmt='%H:%M:%S',
             force=True,
         )
-        stdout = sys.stdout
+        stdout = isolate_json_stdout()
         for raw_line in sys.stdin:
             line = raw_line.strip()
             if not line:

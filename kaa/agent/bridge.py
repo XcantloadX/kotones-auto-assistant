@@ -6,9 +6,10 @@ import logging
 import os
 from pathlib import Path
 import re
+import sys
 import threading
 import time
-from typing import Iterator, Literal
+from typing import Iterator, Literal, TextIO
 
 from pydantic import BaseModel
 
@@ -24,7 +25,14 @@ from .window import inspect_window, normalize_window
 
 logger = logging.getLogger(__name__)
 
-ScreenshotImplName = Literal['windows_background_cursor', 'windows_background', 'windows_native']
+DeviceTypeName = Literal['dmm', 'mumu12v5']
+ScreenshotImplName = Literal[
+    'windows_background_cursor',
+    'windows_background',
+    'windows_native',
+    'nemu_ipc',
+    'auto',
+]
 DEFAULT_AGENT_PROFILE = 'agent'
 DEFAULT_SOLUTION_NAME = 'Agent Auto Produce'
 
@@ -137,12 +145,16 @@ class AgentBridge:
         self,
         *,
         profile_name: str = DEFAULT_AGENT_PROFILE,
-        screenshot_impl: ScreenshotImplName = 'windows_background_cursor',
+        device_type: DeviceTypeName | None = None,
+        screenshot_impl: ScreenshotImplName | None = None,
+        instance_id: str | None = None,
         policy: SafetyPolicy | None = None,
     ) -> None:
         self.home = ensure_kaa_home()
         self.profile_name = profile_name
-        self.screenshot_impl: ScreenshotImplName = screenshot_impl
+        self.device_type: DeviceTypeName | None = device_type
+        self.screenshot_impl: ScreenshotImplName | None = screenshot_impl
+        self.instance_id: str | None = instance_id
         self.policy = policy or SafetyPolicy()
         self._lock = threading.RLock()
         self._job_thread: threading.Thread | None = None
@@ -154,8 +166,24 @@ class AgentBridge:
             logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s', '%H:%M:%S')
         )
 
+    @staticmethod
+    def _discover_mumu_instance_id(preferred: str | None = None) -> str:
+        from kotonebot.client.host import Mumu12V5Host
+
+        instances = Mumu12V5Host.list()
+        if preferred:
+            for inst in instances:
+                if str(inst.id) == str(preferred):
+                    return str(inst.id)
+        for inst in instances:
+            if inst.running():
+                return str(inst.id)
+        if instances:
+            return str(instances[0].id)
+        return preferred or '0'
+
     def _ensure_profile(self):
-        from kaa.config.base_config import DmmDevice
+        from kaa.config.base_config import AutoConnection, DmmDevice, MuMu12V5Device
         from kaa.config.store import create_store
 
         store = create_store(self.home / 'conf')
@@ -163,12 +191,51 @@ class AgentBridge:
             store.create(self.profile_name, exist='ok')
         cfg = store.read(self.profile_name)
         changed = False
-        if cfg.backend.lifecycle.type != 'dmm':
-            cfg.backend.lifecycle = DmmDevice(type='dmm', check_and_start=False)
-            changed = True
-        if cfg.backend.screenshot_impl != self.screenshot_impl:
-            cfg.backend.screenshot_impl = self.screenshot_impl
-            changed = True
+
+        # Resolve effective device type (explicit override > existing profile > dmm)
+        current_type = cfg.backend.lifecycle.type
+        effective_device: DeviceTypeName = (
+            self.device_type
+            if self.device_type is not None
+            else ('mumu12v5' if current_type == 'mumu12v5' else 'dmm')
+        )
+        if self.screenshot_impl in ('nemu_ipc', 'auto') and self.device_type is None:
+            effective_device = 'mumu12v5'
+        elif self.screenshot_impl in ('windows_background_cursor', 'windows_background', 'windows_native') and self.device_type is None:
+            effective_device = 'dmm'
+
+        if effective_device == 'mumu12v5':
+            cur_id = getattr(cfg.backend.lifecycle, 'instance_id', None) if current_type == 'mumu12v5' else None
+            target_id = self.instance_id or cur_id or self._discover_mumu_instance_id()
+            if current_type != 'mumu12v5' or getattr(cfg.backend.lifecycle, 'instance_id', None) != target_id:
+                cfg.backend.lifecycle = MuMu12V5Device(type='mumu12v5', instance_id=target_id, check_and_start=False)
+                changed = True
+            if cfg.backend.connection.type != 'auto':
+                cfg.backend.connection = AutoConnection(type='auto')
+                changed = True
+            effective_impl = self.screenshot_impl or (
+                cfg.backend.screenshot_impl if cfg.backend.screenshot_impl in ('nemu_ipc', 'auto') else 'nemu_ipc'
+            )
+            if effective_impl not in ('nemu_ipc', 'auto'):
+                effective_impl = 'nemu_ipc'
+            if cfg.backend.screenshot_impl != effective_impl:
+                cfg.backend.screenshot_impl = effective_impl  # type: ignore[assignment]
+                changed = True
+        else:
+            if current_type != 'dmm':
+                cfg.backend.lifecycle = DmmDevice(type='dmm', check_and_start=False)
+                changed = True
+            effective_impl = self.screenshot_impl or (
+                cfg.backend.screenshot_impl
+                if cfg.backend.screenshot_impl in ('windows_background_cursor', 'windows_background', 'windows_native')
+                else 'windows_background_cursor'
+            )
+            if effective_impl not in ('windows_background_cursor', 'windows_background', 'windows_native'):
+                effective_impl = 'windows_background_cursor'
+            if cfg.backend.screenshot_impl != effective_impl:
+                cfg.backend.screenshot_impl = effective_impl  # type: ignore[assignment]
+                changed = True
+
         if not self.policy.allow_gacha and cfg.tasks.capsule_toys.enabled:
             cfg.tasks.capsule_toys.enabled = False
             changed = True
@@ -188,18 +255,50 @@ class AgentBridge:
         store, _ = self._ensure_profile()
         return Kaa(store, profile_name=self.profile_name)
 
+    def _inspect_backend_ready(self, cfg) -> dict[str, object]:
+        if cfg.backend.lifecycle.type == 'mumu12v5':
+            from kotonebot.client.host import Mumu12V5Host
+
+            inst_id = cfg.backend.lifecycle.instance_id or '0'
+            inst = Mumu12V5Host.query(id=inst_id)
+            return {
+                'device_type': 'mumu12v5',
+                'found': inst is not None,
+                'running': bool(inst.running()) if inst is not None else False,
+                'instance_id': inst_id,
+                'name': getattr(inst, 'name', None),
+                'adb_port': getattr(inst, 'adb_port', None),
+                'screenshot_impl': cfg.backend.screenshot_impl,
+            }
+        win = inspect_window('gakumas')
+        return {
+            'device_type': 'dmm',
+            'found': bool(win['found']),
+            'running': bool(win['found']),
+            'window': dict(win),
+            'screenshot_impl': cfg.backend.screenshot_impl,
+        }
+
     @contextmanager
     def device_session(self, *, auto_normalize: bool = True) -> Iterator[object]:
         if self._job_state.running:
             raise RuntimeError('A background job is currently running. Wait or call stop_job first.')
 
-        info = inspect_window('gakumas')
-        if not info['found']:
-            raise RuntimeError("Window 'gakumas' not found. Please start gakumas.exe first.")
-        if auto_normalize and (info['minimized'] or not info['is_9_16_compatible']):
-            normalize_window('gakumas')
-
         store, cfg = self._ensure_profile()
+        if cfg.backend.lifecycle.type == 'dmm':
+            info = inspect_window('gakumas')
+            if not info['found']:
+                raise RuntimeError("Window 'gakumas' not found. Please start gakumas.exe first.")
+            if auto_normalize and (info['minimized'] or not info['is_9_16_compatible']):
+                normalize_window('gakumas')
+        elif cfg.backend.lifecycle.type == 'mumu12v5':
+            from kotonebot.client.host import Mumu12V5Host
+
+            inst_id = cfg.backend.lifecycle.instance_id or '0'
+            inst = Mumu12V5Host.query(id=inst_id)
+            if inst is None or not inst.running():
+                raise RuntimeError(f"MuMu12v5 instance '{inst_id}' is not running.")
+
         from kaa.kaa_context import _set_instance, init as kaa_init
         from kaa.main.kaa import KaaDeviceFactory
         from kotonebot.backend.context import init_context, manual_context
@@ -223,15 +322,26 @@ class AgentBridge:
         finally:
             raw_dev.stop()
 
-    def set_backend_mode(self, screenshot_impl: ScreenshotImplName) -> dict[str, object]:
+    def set_backend_mode(
+        self,
+        screenshot_impl: ScreenshotImplName | None = None,
+        *,
+        device_type: DeviceTypeName | None = None,
+        instance_id: str | None = None,
+    ) -> dict[str, object]:
         with self._lock:
-            self.screenshot_impl = screenshot_impl
-            store, cfg = self._ensure_profile()
-            cfg.backend.screenshot_impl = screenshot_impl
-            store.write(self.profile_name, cfg)
+            if device_type is not None:
+                self.device_type = device_type
+            if screenshot_impl is not None:
+                self.screenshot_impl = screenshot_impl
+            if instance_id is not None:
+                self.instance_id = instance_id
+            _, cfg = self._ensure_profile()
             return {
                 'profile': self.profile_name,
-                'screenshot_impl': self.screenshot_impl,
+                'device_type': cfg.backend.lifecycle.type,
+                'instance_id': getattr(cfg.backend.lifecycle, 'instance_id', None),
+                'screenshot_impl': cfg.backend.screenshot_impl,
             }
 
     def normalize_game_window(
@@ -255,8 +365,8 @@ class AgentBridge:
         from kaa.config.produce import ProduceSolutionManager
         from kaa.game_data.updater import check_data_integrity
 
-        win = inspect_window('gakumas')
         _, cfg = self._ensure_profile()
+        backend_info = self._inspect_backend_ready(cfg)
         solution_summary: dict[str, object] | None = None
         if cfg.tasks.produce.selected_solution_id:
             try:
@@ -281,9 +391,11 @@ class AgentBridge:
         result: dict[str, object] = {
             'kaa_home': str(self.home),
             'profile': self.profile_name,
-            'screenshot_impl': self.screenshot_impl,
+            'device_type': cfg.backend.lifecycle.type,
+            'screenshot_impl': cfg.backend.screenshot_impl,
             'game_data_ready': check_data_integrity(),
-            'window': dict(win),
+            'backend': backend_info,
+            'window': backend_info.get('window'),
             'safety_policy': self.policy.model_dump(),
             'produce_solution': solution_summary,
             'job': self.job_status(),
@@ -293,7 +405,7 @@ class AgentBridge:
             'jewel': None,
         }
 
-        if not win['found'] or self._job_state.running:
+        if not backend_info.get('running') or self._job_state.running:
             return result
 
         with self._lock, self.device_session() as dev:
@@ -844,11 +956,13 @@ class AgentBridge:
     def _run_tasks_impl(self, task_ids: list[str]) -> dict[str, object]:
         from kaa.tasks import TASK_CATALOG
 
-        info = inspect_window('gakumas')
-        if not info['found']:
-            raise RuntimeError("Window 'gakumas' not found.")
-        if info['minimized'] or not info['is_9_16_compatible']:
-            normalize_window('gakumas')
+        _, cfg = self._ensure_profile()
+        if cfg.backend.lifecycle.type == 'dmm':
+            info = inspect_window('gakumas')
+            if not info['found']:
+                raise RuntimeError("Window 'gakumas' not found.")
+            if info['minimized'] or not info['is_9_16_compatible']:
+                normalize_window('gakumas')
 
         kaa = self._make_kaa()
         self._job_kaa = kaa
@@ -1010,6 +1124,30 @@ class AgentBridge:
             applied = apply_pending(store)
             return {'updated': True, 'applied': applied, 'ready': check_data_integrity()}
         return {'updated': False, 'already_latest': True, 'ready': check_data_integrity()}
+
+
+def isolate_json_stdout() -> TextIO:
+    """Duplicate OS stdout (fd 1) for pure JSON output and route fd 1 -> stderr (fd 2).
+
+    Prevents native DLLs (such as MuMu12's external_renderer_ipc.dll) from writing
+    diagnostic lines to stdout and corrupting CLI JSON or MCP JSON-RPC streams.
+    """
+    try:
+        sys.stdout.flush()
+    except Exception:
+        pass
+    try:
+        sys.stderr.flush()
+    except Exception:
+        pass
+    try:
+        out_fd = os.dup(1)
+        os.dup2(2, 1)
+    except OSError:
+        return sys.stdout
+    out_stream = os.fdopen(out_fd, 'w', encoding='utf-8', errors='replace', buffering=1, closefd=True)
+    sys.stdout = sys.stderr
+    return out_stream
 
 
 def dump_json(data: object, *, pretty: bool = True) -> str:

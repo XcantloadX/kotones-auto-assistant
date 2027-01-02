@@ -2,12 +2,21 @@ import contextlib
 import json
 import logging
 import sys
-from typing import Literal
+from typing import Literal, TextIO
 
 import click
 
-from .bridge import AgentBridge, DEFAULT_AGENT_PROFILE, dump_json
+from .bridge import AgentBridge, DEFAULT_AGENT_PROFILE, dump_json, isolate_json_stdout
 from .safety import SafetyPolicy, SafetyViolationError
+
+_JSON_OUT: TextIO | None = None
+
+
+def _get_json_out() -> TextIO:
+    global _JSON_OUT
+    if _JSON_OUT is None:
+        _JSON_OUT = isolate_json_stdout()
+    return _JSON_OUT
 
 
 def _setup_stderr_logging(level: str) -> None:
@@ -22,7 +31,9 @@ def _setup_stderr_logging(level: str) -> None:
 
 
 def _emit(payload: object, pretty: bool) -> None:
-    click.echo(dump_json(payload, pretty=pretty))
+    out = _JSON_OUT if _JSON_OUT is not None else sys.stdout
+    out.write(dump_json(payload, pretty=pretty) + '\n')
+    out.flush()
 
 
 def _make_bridge(ctx: click.Context) -> AgentBridge:
@@ -36,13 +47,16 @@ def _make_bridge(ctx: click.Context) -> AgentBridge:
     )
     return AgentBridge(
         profile_name=obj['profile'],
+        device_type=obj['device'],
         screenshot_impl=obj['backend'],
+        instance_id=obj['instance_id'],
         policy=policy,
     )
 
 
 def _run_safely(ctx: click.Context, fn) -> None:
     pretty = bool(ctx.obj['pretty'])
+    _get_json_out()
     try:
         with contextlib.redirect_stdout(sys.stderr):
             res = fn()
@@ -58,11 +72,18 @@ def _run_safely(ctx: click.Context, fn) -> None:
 @click.group(name='agent')
 @click.option('--profile', default=DEFAULT_AGENT_PROFILE, help='Kaa profile name (default: agent).')
 @click.option(
-    '--backend',
-    type=click.Choice(['windows_background_cursor', 'windows_background', 'windows_native']),
-    default='windows_background_cursor',
-    help='DMM Win32 capture/input implementation.',
+    '--device',
+    type=click.Choice(['dmm', 'mumu12v5']),
+    default=None,
+    help='Device backend type (default: inherit saved profile).',
 )
+@click.option(
+    '--backend',
+    type=click.Choice(['windows_background_cursor', 'windows_background', 'windows_native', 'nemu_ipc', 'auto']),
+    default=None,
+    help='Capture/input implementation (nemu_ipc for MuMu12 true background; windows_background_cursor for DMM).',
+)
+@click.option('--instance-id', default=None, help='MuMu12v5 emulator instance ID (default: auto-discover).')
 @click.option('--log-level', default='WARNING', help='Stderr log level.')
 @click.option('--pretty/--compact', default=True, help='Pretty-print JSON output.')
 @click.option('--allow-gacha', is_flag=True, default=False)
@@ -74,7 +95,9 @@ def _run_safely(ctx: click.Context, fn) -> None:
 def agent_cli(
     ctx: click.Context,
     profile: str,
-    backend: Literal['windows_background_cursor', 'windows_background', 'windows_native'],
+    device: Literal['dmm', 'mumu12v5'] | None,
+    backend: Literal['windows_background_cursor', 'windows_background', 'windows_native', 'nemu_ipc', 'auto'] | None,
+    instance_id: str | None,
     log_level: str,
     pretty: bool,
     allow_gacha: bool,
@@ -83,12 +106,14 @@ def agent_cli(
     allow_shop_purchase: bool,
     allow_ap_drink: bool,
 ) -> None:
-    """AI Agent control surface for Kotone's Auto Assistant (Gakumas DMM)."""
+    """AI Agent control surface for Kotone's Auto Assistant (DMM & MuMu12)."""
     _setup_stderr_logging(log_level)
     ctx.ensure_object(dict)
     ctx.obj.update({
         'profile': profile,
+        'device': device,
         'backend': backend,
+        'instance_id': instance_id,
         'pretty': pretty,
         'allow_gacha': allow_gacha,
         'allow_jewel_spend': allow_jewel_spend,
@@ -96,6 +121,34 @@ def agent_cli(
         'allow_shop_purchase': allow_shop_purchase,
         'allow_ap_drink': allow_ap_drink,
     })
+
+
+@agent_cli.command(name='set-backend')
+@click.option('--device', 'device_type', type=click.Choice(['dmm', 'mumu12v5']), default=None)
+@click.option(
+    '--backend',
+    'screenshot_impl',
+    type=click.Choice(['windows_background_cursor', 'windows_background', 'windows_native', 'nemu_ipc', 'auto']),
+    default=None,
+)
+@click.option('--instance-id', default=None)
+@click.pass_context
+def set_backend_cmd(
+    ctx: click.Context,
+    device_type: Literal['dmm', 'mumu12v5'] | None,
+    screenshot_impl: Literal['windows_background_cursor', 'windows_background', 'windows_native', 'nemu_ipc', 'auto'] | None,
+    instance_id: str | None,
+) -> None:
+    """Persistently switch agent profile between DMM PC and MuMu12 (nemu_ipc)."""
+    bridge = _make_bridge(ctx)
+    _run_safely(
+        ctx,
+        lambda: bridge.set_backend_mode(
+            screenshot_impl=screenshot_impl,
+            device_type=device_type,
+            instance_id=instance_id,
+        ),
+    )
 
 
 @agent_cli.command()
