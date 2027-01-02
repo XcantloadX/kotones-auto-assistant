@@ -91,6 +91,9 @@ class ProduceController:
             case SceneType.OUTING_STAMINA_MAX:
                 ProduceInterrupt._check_outing_stamina_max(device.screenshot())
                 return True
+            case SceneType.DATE_CHANGE:
+                self.strategy.on_date_change(DateChangeContext(self.page, self))
+                return True
             case SceneType.SELECT_DRINK:
                 self.strategy.on_select_drink(DrinkSelectContext(self.page, self))
                 return True
@@ -210,6 +213,7 @@ class ProduceController:
                 pass
             case (
                 SceneType.LOADING | SceneType.PDRINK_MAX | SceneType.PDRINK_MAX_CONFIRM | SceneType.OUTING_STAMINA_MAX |
+                SceneType.DATE_CHANGE |
                 SceneType.SELECT_DRINK | SceneType.SELECT_CARD | SceneType.SELECT_PITEM | 
                 SceneType.SKILL_CARD_ENHANCE | SceneType.SKILL_CARD_REMOVAL | SceneType.SKILL_CARD_CHANGE_1 | SceneType.SKILL_CARD_CHANGE_2
             ):

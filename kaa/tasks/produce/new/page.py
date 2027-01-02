@@ -154,10 +154,10 @@ class _SceneCheckMixin:
         #     logger.debug("Scene detected: NETWORK_ERROR")
         #     return Scene(SceneType.NETWORK_ERROR)
 
-        # # 日期变更弹窗（会跳回首页，需要特殊处理）
-        # if R.Daily.TextDateChangeDialog.exists():
-        #     logger.debug("Scene detected: DATE_CHANGE")
-        #     return Scene(SceneType.DATE_CHANGE)
+        # 日期变更弹窗（每日 05:00 JST 跨日刷新：自动确认、跳登录奖励回首页并续打培育，确保过夜挂机不中断）
+        if R.Daily.TextDateChangeDialog.exists():
+            logger.debug("Scene detected: DATE_CHANGE")
+            return Scene(SceneType.DATE_CHANGE)
 
         # 第一次技能卡自选引导对话框
         if R.InProduce.TextSkillCardSelectGuideDialogTitle.exists():

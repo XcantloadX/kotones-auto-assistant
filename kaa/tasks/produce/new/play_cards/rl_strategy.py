@@ -61,9 +61,13 @@ def resolve_default_onnx_path() -> Path | None:
         if p.is_file():
             return p
     candidates = [
+        Path(r'C:\Users\iz6\.gemini\antigravity\scratch\gakumas-rl-card-ai\models\kotone_hif_akisen_best.onnx'),
+        Path(r'C:\Users\iz6\.gemini\antigravity\scratch\gakumas-rl-card-ai\models\kotone_hif_akisen_v4.onnx'),
+        Path(r'C:\Users\iz6\.gemini\antigravity\scratch\gakumas-rl-card-ai\models\kotone_hif_akisen_v3.onnx'),
         Path(r'C:\Users\iz6\.gemini\antigravity\scratch\gakumas-rl-card-ai\models\kotone_hif_akisen_v2.onnx'),
         Path(r'C:\Users\iz6\.gemini\antigravity\scratch\gakumas-rl-card-ai\models\kotone_hif_akisen.onnx'),
         Path(r'C:\Users\iz6\.gemini\antigravity\scratch\gakumas-rl-card-ai\models\kotone_hif_all.onnx'),
+        Path(__file__).resolve().parents[5] / 'models' / 'kotone_hif_akisen_best.onnx',
         Path(__file__).resolve().parents[5] / 'models' / 'kotone_hif_akisen_v2.onnx',
         Path(__file__).resolve().parents[5] / 'models' / 'kotone_hif_akisen.onnx',
     ]
