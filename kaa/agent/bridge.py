@@ -437,6 +437,7 @@ class AgentBridge:
         duration: float = 0.5,
     ) -> dict[str, object]:
         with self._lock, self.device_session() as dev:
+            dev.screenshot()
             dev.swipe(int(x1), int(y1), int(x2), int(y2), duration=float(duration))
             return {'from': [int(x1), int(y1)], 'to': [int(x2), int(y2)], 'duration': float(duration)}
 
@@ -503,6 +504,8 @@ class AgentBridge:
                     x1, y1 = int(step['x1']), int(step['y1'])
                     x2, y2 = int(step['x2']), int(step['y2'])
                     dur = float(step.get('duration', 0.5))
+                    if getattr(dev, 'physical_resolution', None) is None:
+                        dev.screenshot()
                     dev.swipe(x1, y1, x2, y2, duration=dur)
                     trace.append({'step': idx, 'op': 'swipe', 'from': [x1, y1], 'to': [x2, y2]})
                 elif op == 'wait':
@@ -634,6 +637,7 @@ class AgentBridge:
         use_note_boost: bool | None = None,
         use_pt_boost: bool | None = None,
         battle_strategy: Literal['bandai', 'expert'] | None = None,
+        produce_strategy: Literal['normal', 'withdraw_main'] | None = None,
         prefer_lesson_ap: bool | None = None,
         self_study_lesson: Literal['dance', 'visual', 'vocal'] | None = None,
         produce_count: int | None = None,
@@ -682,9 +686,12 @@ class AgentBridge:
             if scenario is not None:
                 parsed = _parse_scenario(scenario)
                 sol.data.mode = parsed
+                if produce_strategy is None:
+                    sol.data.produce_strategy = ProduceStrategy.NORMAL
+            if produce_strategy is not None:
                 sol.data.produce_strategy = (
                     ProduceStrategy.WITHDRAW_MAIN
-                    if isinstance(parsed, HifScenario)
+                    if produce_strategy == 'withdraw_main'
                     else ProduceStrategy.NORMAL
                 )
             if auto_set_support_card is not None:
@@ -939,6 +946,7 @@ class AgentBridge:
         use_note_boost: bool | None = None,
         use_pt_boost: bool | None = None,
         battle_strategy: Literal['bandai', 'expert'] | None = None,
+        produce_strategy: Literal['normal', 'withdraw_main'] | None = None,
         prefer_lesson_ap: bool | None = None,
         async_mode: bool = False,
     ) -> dict[str, object]:
@@ -957,6 +965,7 @@ class AgentBridge:
             use_note_boost=use_note_boost,
             use_pt_boost=use_pt_boost,
             battle_strategy=battle_strategy,
+            produce_strategy=produce_strategy,
             prefer_lesson_ap=prefer_lesson_ap,
             produce_count=target_count,
             use_ap_drink=False if not self.policy.allow_ap_drink else None,

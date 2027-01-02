@@ -4,7 +4,9 @@
 Controller 只需依赖抽象基类即可与任意策略解耦。
 """
 
-from .base import ProduceStrategy
+from .base import ProduceStrategy, HifProduceStrategy
 from .standard import StandardStrategy
+from .hif_grind import HifGrindStrategy
+from .hif_play import HifPlayStrategy
 
-__all__ = ['ProduceStrategy', 'StandardStrategy']
+__all__ = ['ProduceStrategy', 'HifProduceStrategy', 'StandardStrategy', 'HifGrindStrategy', 'HifPlayStrategy']

@@ -230,6 +230,7 @@ def list_tasks_cmd(ctx: click.Context) -> None:
 @click.option('--note-boost/--no-note-boost', default=None, help='Enable/disable left boost item (event/note boost).')
 @click.option('--pt-boost/--no-pt-boost', default=None, help='Enable/disable right boost item (support Pt boost).')
 @click.option('--battle-strategy', type=click.Choice(['expert', 'bandai']), default=None)
+@click.option('--produce-strategy', type=click.Choice(['normal', 'withdraw_main']), default=None)
 @click.option('--prefer-sp/--no-prefer-sp', default=None)
 @click.option('--self-study', type=click.Choice(['vocal', 'dance', 'visual']), default=None)
 @click.option('--count', type=int, default=None)
@@ -246,6 +247,7 @@ def configure_produce_cmd(
     note_boost: bool | None,
     pt_boost: bool | None,
     battle_strategy: Literal['expert', 'bandai'] | None,
+    produce_strategy: Literal['normal', 'withdraw_main'] | None,
     prefer_sp: bool | None,
     self_study: Literal['vocal', 'dance', 'visual'] | None,
     count: int | None,
@@ -265,6 +267,7 @@ def configure_produce_cmd(
             use_note_boost=note_boost,
             use_pt_boost=pt_boost,
             battle_strategy=battle_strategy,
+            produce_strategy=produce_strategy,
             prefer_lesson_ap=prefer_sp,
             self_study_lesson=self_study,
             produce_count=count,
@@ -293,6 +296,7 @@ def run_tasks_cmd(ctx: click.Context, task_ids: tuple[str, ...], override_safety
 @click.option('--note-boost/--no-note-boost', default=None)
 @click.option('--pt-boost/--no-pt-boost', default=None)
 @click.option('--battle-strategy', type=click.Choice(['expert', 'bandai']), default=None)
+@click.option('--produce-strategy', type=click.Choice(['normal', 'withdraw_main']), default=None)
 @click.option('--prefer-sp/--no-prefer-sp', default=None)
 @click.pass_context
 def run_produce_cmd(
@@ -306,6 +310,7 @@ def run_produce_cmd(
     note_boost: bool | None,
     pt_boost: bool | None,
     battle_strategy: Literal['expert', 'bandai'] | None,
+    produce_strategy: Literal['normal', 'withdraw_main'] | None,
     prefer_sp: bool | None,
 ) -> None:
     """Run automated produce loops using Kotone's produce engine."""
@@ -322,6 +327,7 @@ def run_produce_cmd(
             use_note_boost=note_boost,
             use_pt_boost=pt_boost,
             battle_strategy=battle_strategy,
+            produce_strategy=produce_strategy,
             prefer_lesson_ap=prefer_sp,
             async_mode=False,
         ),

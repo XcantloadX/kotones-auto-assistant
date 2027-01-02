@@ -13,6 +13,8 @@ class CharacterId(Enum):
     hume = "hume" # Hanami Ume, 花海佑芽
     jsna = "jsna" # Juo Sena, 十王星南
     atbm = "atbm" # Amaya Tsubame, 雨夜燕
+    hmsz = "hmsz" # Hataya Misuzu, 秦谷美鈴
+    hkne = "hkne" # Hiwatari Kanae, 氷渡香名江
 
 
 class ProduceExamEffectType(Enum):

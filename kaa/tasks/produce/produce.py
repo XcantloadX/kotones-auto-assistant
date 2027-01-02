@@ -1,9 +1,10 @@
 import logging
 from typing import Optional
 
-from kaa.config.const import HajimeScenario, HifScenario, Scenario
+from kaa.config.const import HajimeScenario, HifScenario, ProduceStrategy, Scenario
 from kaa.kaa_context import produce_solution, init_produce_session, clear_produce_session
 from kaa.tasks.produce.new.strategies.hif_grind import HifGrindStrategy
+from kaa.tasks.produce.new.strategies.hif_play import HifPlayStrategy
 from kaa.tasks.produce.new.strategies.standard import StandardStrategy
 from kaa.tasks.produce.session import ProduceSession, resolve_deck
 from kaa.tasks.produce.shared.common import resume_produce_pre
@@ -140,7 +141,12 @@ def resume_produce():
         if isinstance(scenario, HajimeScenario):
             c = ProduceController(scenario=scenario, strategy=StandardStrategy)
         elif isinstance(scenario, HifScenario):
-            c = ProduceController(scenario=scenario, strategy=HifGrindStrategy)
+            strat = (
+                HifGrindStrategy
+                if produce_solution().data.produce_strategy == ProduceStrategy.WITHDRAW_MAIN
+                else HifPlayStrategy
+            )
+            c = ProduceController(scenario=scenario, strategy=strat)
         else:
             raise UnsupportedProduceScenarioError(scenario, 'NIA')
         c.run()
@@ -306,7 +312,12 @@ def do_produce(
         if isinstance(scenario, HajimeScenario):
             c = ProduceController(scenario=scenario, strategy=StandardStrategy)
         elif isinstance(scenario, HifScenario):
-            c = ProduceController(scenario=scenario, strategy=HifGrindStrategy)
+            strat = (
+                HifGrindStrategy
+                if produce_solution().data.produce_strategy == ProduceStrategy.WITHDRAW_MAIN
+                else HifPlayStrategy
+            )
+            c = ProduceController(scenario=scenario, strategy=strat)
         else:
             raise UnsupportedProduceScenarioError(scenario, 'NIA')
         c.run()
