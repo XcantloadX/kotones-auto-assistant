@@ -179,6 +179,39 @@ def do_produce(
         raise ValueError('`support_card_set_index` must be in range [1, 20].')
 
     if not at_home():
+        from kaa.tasks.produce.new.page import ProducePage
+        from kaa.tasks.produce.new.consts import SceneType
+
+        device.screenshot()
+        in_produce_scene = ProducePage().check_scene()
+        if in_produce_scene is not None and in_produce_scene.type != SceneType.LOADING:
+            logger.info(
+                'Already inside active produce (scene=%s). Resuming directly in-place!',
+                in_produce_scene.type.name,
+            )
+            session = ProduceSession(
+                idol_card=idol_skin_id,
+                scenario=scenario,
+                is_resumed=True,
+                deck=resolve_deck(idol_skin_id),
+            )
+            init_produce_session(session)
+            try:
+                if isinstance(scenario, HajimeScenario):
+                    c = ProduceController(scenario=scenario, strategy=StandardStrategy)
+                elif isinstance(scenario, HifScenario):
+                    strat = (
+                        HifGrindStrategy
+                        if produce_solution().data.produce_strategy == ProduceStrategy.WITHDRAW_MAIN
+                        else HifPlayStrategy
+                    )
+                    c = ProduceController(scenario=scenario, strategy=strat)
+                else:
+                    raise UnsupportedProduceScenarioError(scenario, 'NIA')
+                c.run()
+            finally:
+                clear_produce_session()
+            return True
         goto_home()
 
     device.screenshot()
