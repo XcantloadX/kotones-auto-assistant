@@ -129,6 +129,12 @@ class _SceneCheckMixin:
 
     def _check_interrupt_dialogs(self) -> Scene | None:
         """判断各种中断/弹窗场景"""
+        # 通关 Live 演出为横屏（1280x720），竖屏模板区域会越界，直接交由 PRODUCE_END 跳过演出
+        frame = device.screenshot()
+        if frame is not None and frame.shape[1] > frame.shape[0]:
+            logger.debug("Scene detected: PRODUCE_END (landscape live)")
+            return Scene(SceneType.PRODUCE_END)
+
         if R.InProduce.TextOutingStaminaMax.exists():
             logger.debug("Scene detected: OUTING_STAMINA_MAX")
             return Scene(SceneType.OUTING_STAMINA_MAX)
@@ -165,6 +171,11 @@ class _SceneCheckMixin:
 
         if R.InProduce.End.ButtonGenerate.exists():
             logger.debug("Scene detected: PRODUCE_END (gen memory)")
+            return Scene(SceneType.PRODUCE_END)
+
+        # 记忆封面照片选择页（メモリーにするフォトを選んでください）
+        if ocr.find(contains('メモリーにするフォト'), rect=Rect(60, 400, 600, 80)) is not None:
+            logger.debug("Scene detected: PRODUCE_END (select memory cover)")
             return Scene(SceneType.PRODUCE_END)
 
         return None

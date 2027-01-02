@@ -9,8 +9,10 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from kaa.tasks.actions.scenes import at_home
-from kotonebot import logging, Loop, device, sleep
+from kotonebot import logging, Loop, device, sleep, ocr, contains, image
+from kotonebot.primitives import Rect
 
+from kaa.game_ui import WhiteFilter, dialog
 from kaa.kaa_context import produce_solution
 from kaa.tasks.actions.commu import handle_unread_commu
 from kaa.tasks import R
@@ -127,36 +129,75 @@ class ProduceStrategy(ABC):
         return False
 
     def on_produce_end(self, ctx: 'ProduceEndContext'):
-        """处理培育结算场景"""
+        """处理培育结算场景（兼容横屏通关 Live 跳过、选封面、生成记忆与活动结算）"""
         for _ in Loop(interval=1):
+            img = device.screenshot()
+            # 横屏 Live 演出：安全点击并跳过演出，不触发竖屏矩形越界
+            if img is not None and img.shape[1] > img.shape[0]:
+                h, w = img.shape[:2]
+                if skip_btn := ocr.find(contains('スキップ')):
+                    logger.info("Skipping landscape live via OCR.")
+                    device.click(skip_btn)
+                elif ok_btn := ocr.find(contains('OK')):
+                    logger.info("Confirming landscape live skip via OK.")
+                    device.click(ok_btn)
+                elif dec_btn := ocr.find(contains('決定')):
+                    logger.info("Confirming landscape live skip via 決定.")
+                    device.click(dec_btn)
+                else:
+                    # 点击画面唤出右上角跳过按钮，同时尝试点击右上角跳过区
+                    device.click(w // 2, h // 2)
+                    sleep(0.4)
+                    device.click(int(w * 0.92), int(h * 0.08))
+                sleep(0.8)
+                continue
+
             if at_home():
                 logger.info("Back to home after produce end.")
                 ctx.controller.abort()
                 break
 
+            # 竖屏 Live 跳过按钮与确认框
+            if image.find(R.Produce.ButtonSkipLive.template, preprocessors=[WhiteFilter()]):
+                logger.info("Skipping live.")
+                device.click()
+            elif R.Produce.TextSkipLiveDialogTitle.exists():
+                logger.info("Confirming skip live.")
+                R.Common.IconButtonCheck.try_click()
+            elif handle_unread_commu(img):
+                logger.info("Skipping unread commu in produce end.")
+            # 记忆评分日志
+            elif R.InProduce.ProduceScore.TitleText.exists():
+                score = ocr.ocr(rect=R.InProduce.ProduceScore.ScoreTextArea).squash().numbers()
+                logger.info("Produce score detected: %s", score)
+                if not R.InProduce.ButtonNextNoIcon.try_click():
+                    device.click_center()
             # 生成记忆
             elif R.InProduce.End.ButtonGenerate.try_click():
                 logger.info("Clicked generate memory.")
+            elif gen_btn := ocr.find(contains('生成'), rect=Rect(180, 1020, 360, 180)):
+                logger.info("Clicked OCR 生成 memory.")
+                device.click(gen_btn)
             elif R.Produce.SaveMemoPic.Title.exists():
                 logger.info("Save memory picture dialog detected. Click to close.")
                 if R.Produce.SaveMemoPic.ButtonConfirm.try_click():
                     logger.debug("Clicked confirm button in save memory picture dialog.")
                     sleep(3)
+            # 封面确认框 / 通用決定按钮
+            elif R.Common.ButtonConfirm.q(threshold=0.8).try_click():
+                logger.info("Clicked Confirm button in produce end.")
+                sleep(1)
+            elif R.InProduce.ButtonComplete.try_click():
+                logger.info("Clicked Complete button in produce end.")
+                sleep(1)
             elif R.InProduce.ButtonNextNoIcon.try_click():
                 logger.info("Clicked 'Next' button in produce end scene.")
-
-            # 活动积分进度 奖励领取
-            # [screenshots/produce_end/end_activity1.png]
-            # 制作人 升级
-            # [screenshots/produce_end/end_level_up.png]
-            if R.Common.ButtonIconClose.try_click():
+            elif R.Common.ButtonIconClose.try_click():
                 logger.info("Activity award claim dialog found. Clicked to close.")
-            # 活动积分进度
-            # [screenshots/produce_end/end_activity.png]
+            elif R.Common.ButtonClose.try_click():
+                logger.info("Close button found in produce end. Clicked to close.")
             elif R.Common.ButtonNextNoIcon.q(enabled=True).try_click():
                 logger.debug("Clicked next")
-            # 关注制作人
-            # [screenshots/produce_end/end_follow.png]
             elif R.InProduce.ButtonCancel.exists():
                 logger.info("Follow producer dialog found. Click to close.")
                 if produce_solution().data.follow_producer:
@@ -165,12 +206,11 @@ class ProduceStrategy(ABC):
                 else:
                     logger.info("Skip follow producer")
                     device.click()
-            # 偶像强化月 新纪录达成
-            # [resources/jp/in_purodyuusu/screenshot_new_record.png]
             elif R.Common.ButtonOK.exists():
                 logger.info("OK button found. Click to close.")
                 device.click()
-
+            elif dialog.no():
+                logger.info("Dismissed dialog in produce end.")
             else:
                 device.click_center()
 
