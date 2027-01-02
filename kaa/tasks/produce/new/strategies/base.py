@@ -164,8 +164,6 @@ class ProduceStrategy(ABC):
             elif R.Produce.TextSkipLiveDialogTitle.exists():
                 logger.info("Confirming skip live.")
                 R.Common.IconButtonCheck.try_click()
-            elif handle_unread_commu(img):
-                logger.info("Skipping unread commu in produce end.")
             # 记忆评分日志
             elif R.InProduce.ProduceScore.TitleText.exists():
                 score = ocr.ocr(rect=R.InProduce.ProduceScore.ScoreTextArea).squash().numbers()
@@ -183,7 +181,7 @@ class ProduceStrategy(ABC):
                 if R.Produce.SaveMemoPic.ButtonConfirm.try_click():
                     logger.debug("Clicked confirm button in save memory picture dialog.")
                     sleep(3)
-            # 封面确认框 / 通用決定按钮
+            # 封面确认框 / 通用決定 / 完了 / 次へ / 閉じる（优先于未读交流检测，避免事件进度页误判快进图标）
             elif R.Common.ButtonConfirm.q(threshold=0.8).try_click():
                 logger.info("Clicked Confirm button in produce end.")
                 sleep(1)
@@ -192,12 +190,15 @@ class ProduceStrategy(ABC):
                 sleep(1)
             elif R.InProduce.ButtonNextNoIcon.try_click():
                 logger.info("Clicked 'Next' button in produce end scene.")
+            elif R.Common.ButtonNextNoIcon.q(enabled=True).try_click():
+                logger.info("Clicked Common Next button in produce end.")
+            elif next_txt := ocr.find(contains('次へ'), rect=Rect(200, 1040, 320, 160)):
+                logger.info("Clicked OCR 次へ in produce end.")
+                device.click(next_txt)
             elif R.Common.ButtonIconClose.try_click():
                 logger.info("Activity award claim dialog found. Clicked to close.")
             elif R.Common.ButtonClose.try_click():
                 logger.info("Close button found in produce end. Clicked to close.")
-            elif R.Common.ButtonNextNoIcon.q(enabled=True).try_click():
-                logger.debug("Clicked next")
             elif R.InProduce.ButtonCancel.exists():
                 logger.info("Follow producer dialog found. Click to close.")
                 if produce_solution().data.follow_producer:
@@ -211,6 +212,8 @@ class ProduceStrategy(ABC):
                 device.click()
             elif dialog.no():
                 logger.info("Dismissed dialog in produce end.")
+            elif handle_unread_commu(img):
+                logger.info("Skipping unread commu in produce end.")
             else:
                 device.click_center()
 
