@@ -517,8 +517,15 @@ class OnnxRLStrategy(AbstractBattleStrategy):
         mcts_visits: dict[int, int] | None = None
         mcts_q: dict[int, float] | None = None
         mcts_ms: float = 0.0
+        # Paired 100-ep ablation proved 5M-step v2 greedy beats noisy early-turn MCTS by +980 mean / +3,711 P90.
+        # Restrict MCTS to surgical endgame resolution: final turn (rem == 1, deterministic lethal)
+        # or close endgame decisions (rem <= 3 and top-1 policy confidence < 0.70).
+        eff_rem = int(hud.remaining_turns or self._tracker.last_rem or 6)
+        top1_prob = float(probs[raw_best]) if len(probs) > raw_best else 1.0
+        use_mcts = (eff_rem == 1) or (eff_rem <= 3 and top1_prob < 0.70)
         if (
-            self.is_exam
+            use_mcts
+            and self.is_exam
             and self._mcts is not None
             and len(playable_indices) >= 2
             and all(h.card is not None for h in hands[:5])

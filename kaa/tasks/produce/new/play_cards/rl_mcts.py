@@ -388,9 +388,15 @@ class LiveMCTSSearcher:
         q_vals = {a: round(ch.q, 4) for a, ch in root.children.items()}
         return int(best_a), visits, q_vals
 
+    def _terminal_value(self, score: float) -> float:
+        norm = float(score) / self.score_scale
+        # Match convex v2 Value head scale (target=16,000, power=2.0)
+        excess = max(0.0, (float(score) - 16000.0) / self.score_scale)
+        return norm + excess * excess
+
     def _simulate(self, node: _Node, st: _SimState, rng: random.Random, depth: int) -> float:
         if st.done:
-            return float(st.score) / self.score_scale
+            return self._terminal_value(st.score)
 
         if not node.children or depth >= self.max_depth:
             g, s, m = _encode_sim_state(st, self.encode_card_fn)
@@ -398,7 +404,6 @@ class LiveMCTSSearcher:
             if not node.children and depth < self.max_depth:
                 for a in np.flatnonzero(m):
                     node.children[int(a)] = _Node(prior=max(1e-4, float(priors[a])))
-            # ONNX value head predicts normalized final exam score (final_score / score_scale)
             return float(val)
 
         sqrt_n = math.sqrt(max(1, node.visits))
@@ -415,6 +420,7 @@ class LiveMCTSSearcher:
         v = self._simulate(child, st, rng, depth + 1)
         child.visits += 1
         child.value_sum += v
-        node.visits += 1
-        node.value_sum += v
+        if depth == 0:
+            node.visits += 1
+            node.value_sum += v
         return v
