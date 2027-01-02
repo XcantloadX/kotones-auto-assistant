@@ -542,9 +542,10 @@ class PItemSelectContext(Context):
         if index < 0 or index >= len(positions):
             raise ValueError(f"Invalid PItem index: {index}")
         for _ in Loop():
-            device.click(positions[index])
-            sleep(0.5)
-            device.screenshot()
+            if not (is_hif_pitem and ocr.find(contains('カスタマイズ確認'), rect=Rect(20, 400, 220, 80)) is not None):
+                device.click(positions[index])
+                sleep(0.5)
+                device.screenshot()
             if is_hif_pitem:
                 acquire_txt = (
                     ocr.find(contains('受け取る'), rect=Rect(220, 1020, 280, 120))
@@ -552,7 +553,7 @@ class PItemSelectContext(Context):
                 )
                 if acquire_txt:
                     sleep(0.3)
-                    device.click(acquire_txt)
+                    device.click(acquire_txt.original_rect)
                     sleep(2)
                     logger.debug(f"Clicked OCR confirm for HIF PItem: {positions[index]}")
                 else:
