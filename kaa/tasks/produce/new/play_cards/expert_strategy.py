@@ -55,6 +55,17 @@ class ExpertSystemStrategy(AbstractBattleStrategy):
         # ====== 评估 buff ======
         effects = card.card.play_effects
         score_effects: float = 0.0
+        # 稀有度与固有卡加权：避免基础白卡盖过偶像专属 SSR / 高稀有核心卡
+        card_id_str = getattr(card2, '_id', '') or ''
+        card_rarity = getattr(card2, 'rarity', '') or ''
+        if '-ido-' in card_id_str:
+            score_effects += 350.0
+        elif card_rarity == 'ProduceCardRarity_Ssr':
+            score_effects += 80.0
+        elif card_rarity == 'ProduceCardRarity_Sr':
+            score_effects += 30.0
+        elif getattr(card2, 'is_initial', False) or card_rarity == 'ProduceCardRarity_Normal':
+            score_effects -= 50.0
         multiplier: float = 1.0 # 分数倍率，不同 buff 在不同阶段权重不同
         stamina = _default(ctx.fetch_stamina(), 20)
         remaining_turns = _default(ctx.fetch_remaining_turns(), 10)
@@ -101,7 +112,9 @@ class ExpertSystemStrategy(AbstractBattleStrategy):
                 case ProduceExamEffectType.ExamDebuffRecover:
                     score_effects += 100.0
                 case ProduceExamEffectType.ExamEffectTimer:
-                    score_effects += 0.0
+                    score_effects += 300.0
+                    if early_stage:
+                        multiplier += 0.25
                 case ProduceExamEffectType.ExamExtraTurn:
                     # 回合追加
                     score_effects += 1000.0
@@ -170,9 +183,9 @@ class ExpertSystemStrategy(AbstractBattleStrategy):
                     if early_stage:
                         multiplier += 0.1
                 case ProduceExamEffectType.ExamReview:
-                    score_effects += value1 * 2
-                    if early_stage:
-                        multiplier += 0.1
+                    score_effects += value1 * 12
+                    if remaining_turns >= 4:
+                        multiplier += 0.35
                 case ProduceExamEffectType.ExamReviewAdditive:
                     score_effects += 1000.0
                     if early_stage:
@@ -198,9 +211,13 @@ class ExpertSystemStrategy(AbstractBattleStrategy):
                     if late_stage:
                         multiplier += 0.15
                 case ProduceExamEffectType.ExamLessonDependExamReview:
-                    score_effects += value1 / 50
-                    if late_stage:
-                        multiplier += 0.15
+                    if remaining_turns >= 8:
+                        score_effects += value1 / 200
+                    elif remaining_turns <= 4:
+                        score_effects += value1 / 12
+                        multiplier += 0.5
+                    else:
+                        score_effects += value1 / 30
                 case ProduceExamEffectType.ExamConcentration:
                     score_effects += 100.0
                     if early_stage:

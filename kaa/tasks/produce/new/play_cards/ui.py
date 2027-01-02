@@ -18,6 +18,7 @@ from kaa.util import paths
 from kaa.image_db import ImageDatabase
 from kaa.image_db import registry
 from kaa.db.skill_card import SkillCard
+from kaa.kaa_context import produce_session
 
 DEBUG = False
 CARD_OFFSET = (57, 148) # 从字母位置到卡片左上角的偏移量 x, y
@@ -138,32 +139,56 @@ def locate_cards(img: MatLike):
     
     _show_rects('cards', img, card_regions)
 
+    # 推断当前培育偶像的 plan_type，避免跨流派误匹配（如 Logic 误匹配到 Anomaly 基础卡）
+    active_plan: str | None = None
+    try:
+        sess = produce_session()
+        if sess is not None and sess.idol_card:
+            from kaa.db.idol_card import IdolCard
+            from kaa.db.sqlite import select
+            ic = IdolCard.from_skin_id(sess.idol_card)
+            if ic is not None:
+                row = select('SELECT planType FROM IdolCard WHERE id = ?', (ic.id,))
+                if row:
+                    active_plan = row[0][0]
+    except Exception:
+        active_plan = None
+
     # 根据图像查卡片
     results: list[CardGameObject | None] = []
     for region, letter in zip(card_regions, letters):
         x, y, w, h = region.xywh
         card_img = img[y:y+h, x:x+w]
-        result_list = skill_cards_db().query(card_img, k=1, threshold=150)
-        result = result_list[0] if result_list else None
+        result_list = skill_cards_db().query(card_img, k=8, threshold=150)
         available = color.find(img, '#7a7d7d', rect=letter) is None
-        if result is not None:
-            # 从资源名称中提取 asset_id
-            card_id = result.key.removesuffix('.png')
+        picked_result = None
+        picked_db_card = None
+        for cand in result_list:
+            cand_id = cand.key.removesuffix('.png')
             for c in CharacterId:
-                suffix = '-' + c.value
-                card_id = card_id.removesuffix(suffix)
-            # 查数据库
-            db_card = SkillCard.from_asset_id(card_id)
+                cand_id = cand_id.removesuffix('-' + c.value)
+            cand_card = SkillCard.from_asset_id(cand_id)
+            if picked_result is None:
+                picked_result = cand
+                picked_db_card = cand_card
+            if cand_card is None:
+                continue
+            cand_plan = getattr(cand_card, 'plan_type', None)
+            if active_plan is None or cand_plan in (None, 'ProducePlanType_Common', active_plan):
+                picked_result = cand
+                picked_db_card = cand_card
+                break
+        if picked_result is not None:
             card = CardGameObject(
                 rect=region,
-                res_name=result.key,
-                card=db_card,
+                res_name=picked_result.key,
+                card=picked_db_card,
                 _screenshot=img,
                 _letter_rect=letter,
             )
             results.append(card)
             if card.card is not None:
-                logger.info(f'Matched skill card: {card.res_name}({card.card.name}) | dist={result.distance:.2f} available={available}')
+                logger.info(f'Matched skill card: {card.res_name}({card.card.name}) | dist={picked_result.distance:.2f} available={available}')
             else:
                 logger.warning(f'Found skill card {card.res_name} but no database match found.')
         else:
