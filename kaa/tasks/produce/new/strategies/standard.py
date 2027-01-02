@@ -18,7 +18,8 @@ from kaa.tasks.produce.new.play_cards.bandai_strategy import BandaiStrategy
 from kaa.tasks import R
 from kaa.tasks.common import skip
 from kaa.tasks.produce.shared.cards import CardDetectResult, do_cards
-from kaa.tasks.produce.new.play_cards.expert_strategy import ExpertSystemStrategy
+from kaa.tasks.produce.new.play_cards.expert_strategy import ExpertSystemStrategy, evaluate_card_for_draft
+from kaa.db.auto_eval import get_idol_pitem_triggers
 from kaa.kaa_context import produce_solution
 from kaa.config.const import ProduceAction
 from kaa.tasks.produce.shared.common import ProduceInterrupt, acquisition_date_change_dialog, use_strict_card_detection
@@ -103,13 +104,13 @@ def _matches(cfg: ProduceAction, avail: ProduceAction) -> bool:
     return False
 
 
-def _build_battle_strategy(threshold_predicate):
+def _build_battle_strategy(threshold_predicate, *, is_exam: bool = True):
     battle_strategy = produce_solution().data.battle_strategy
-    logger.info('Battle strategy: %s.', battle_strategy)
+    logger.info('Battle strategy: %s (is_exam=%s).', battle_strategy, is_exam)
     if battle_strategy == 'bandai':
         return BandaiStrategy(threshold_predicate)
     if battle_strategy == 'expert':
-        return ExpertSystemStrategy()
+        return ExpertSystemStrategy(is_exam=is_exam)
     raise UnrecoverableError(f'Unknown produce battle strategy: {battle_strategy}')
 
 class StandardStrategy(ProduceStrategy):
@@ -170,20 +171,45 @@ class StandardStrategy(ProduceStrategy):
             ctx.commit(data, data.drinks[0])
 
     def on_select_card(self, ctx: 'CardSelectContext'):
-        """选择技能卡"""
+        """选择技能卡（优先偶像 P-item 触发卡 -> 流派卡组优先级 -> V2 价值评估兜底 -> 推荐卡）。"""
         from kaa.kaa_context import produce_session
         session = produce_session()
-        if session is not None and session.archetype is not None and session.deck is not None:
+        cards = ctx.fetch_cards()
+        if session is not None and cards:
+            skin_id = session.idol_card or ''
+            pitem_card_ids: set[str] = set()
+            for spec in get_idol_pitem_triggers(skin_id):
+                pitem_card_ids.update(spec.target_card_ids)
+
             deck = session.deck
-            cards = ctx.fetch_cards()
-            if cards:
-                cards.sort(key=lambda c: deck.query_priority(c.card) if c.card else 999)
-                best = cards[0]
-                if best.card is not None and deck.query_priority(best.card) < 999:
-                    logger.info('Selecting card %s (%s, priority=%d) by archetype priority.',
-                                 best.card._id, best.card.name, deck.query_priority(best.card))
-                    ctx.commit(best)
-                    return
+            archetype = session.archetype
+
+            def _draft_key(opt):
+                if opt.card is None:
+                    return (9999, 0.0)
+                if opt.card._id in pitem_card_ids:
+                    tier = -1
+                elif deck is not None:
+                    tier = deck.query_priority(opt.card)
+                else:
+                    tier = 999
+                # Break ties within the same tier (and rank unlisted 2026-2027 cards) with V2 draft value
+                v2_val = evaluate_card_for_draft(opt.card, archetype=archetype, skin_id=skin_id)
+                return (tier, -v2_val)
+
+            ranked = sorted(cards, key=_draft_key)
+            best = ranked[0]
+            best_tier, neg_val = _draft_key(best)
+            if best.card is not None and (best_tier < 999 or -neg_val > 2500.0):
+                logger.info(
+                    'Selecting card %s (%s, tier=%d, draft_score=%.1f).',
+                    best.card._id,
+                    best.card.name,
+                    best_tier,
+                    -neg_val,
+                )
+                ctx.commit(best)
+                return
 
         recommend = ctx.fetch_recommend_card()
         if recommend:
@@ -192,7 +218,6 @@ class StandardStrategy(ProduceStrategy):
             logger.info('Selecting recommended card %s (%s).', id, name)
             ctx.commit(recommend)
         else:
-            cards = ctx.fetch_cards()
             if cards:
                 card = cards[0]
                 id = card.card._id if card.card else 'unknown'
@@ -325,7 +350,7 @@ class StandardStrategy(ProduceStrategy):
                 R.InProduce.TextPerfectUntil
             ].exists()
     
-        do_cards(False, threshold_predicate, end_predicate, battle_strategy=_build_battle_strategy(threshold_predicate))
+        do_cards(False, threshold_predicate, end_predicate, battle_strategy=_build_battle_strategy(threshold_predicate, is_exam=False))
 
     def on_practice_exited(self):
         pass
@@ -396,7 +421,7 @@ class StandardStrategy(ProduceStrategy):
                 and R.Common.ButtonNext.find()
             )
 
-        do_cards(True, threshold_predicate, end_predicate, battle_strategy=_build_battle_strategy(threshold_predicate))
+        do_cards(True, threshold_predicate, end_predicate, battle_strategy=_build_battle_strategy(threshold_predicate, is_exam=True))
 
 
         R.Common.ButtonNext.wait().click()

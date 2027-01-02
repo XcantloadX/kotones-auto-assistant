@@ -3,6 +3,8 @@ from typing import Callable, NamedTuple, Literal
 import cv2
 from cv2.typing import MatLike
 
+from kaa.db.auto_eval import get_drink_effects
+from kaa.db.constants import ProduceExamEffectType
 from kaa.db.drink import Drink
 from kaa.game_ui.drinks_overview import locate_all_drinks_in_3_drink_slots
 from kaa.tasks import R
@@ -111,6 +113,86 @@ def calc_card_position(card_count: int):
         raise ValueError(f'不支持 {card_count} 张手牌')
     return result
 
+def should_use_drink_now(
+    drink: Drink,
+    *,
+    remaining_turns: int | None,
+    hp: int | None,
+    playable_count: int = 3,
+    has_active_card: bool = True,
+) -> bool:
+    """Data-driven in-battle P-drink timing advisor backed by ProduceDrinkEffect in game.db.
+
+    Prevents wasting burst/nuke/double-cast/heal drinks on Turn 1 while ensuring
+    permanent setup drinks fire immediately and no drink is left unspent on Turn 1 remaining.
+    """
+    if remaining_turns is None:
+        return True
+    if remaining_turns <= 1:
+        return True
+
+    effects = get_drink_effects(drink.id)
+    if not effects:
+        return True
+
+    etypes = {e.effect_type for e in effects if e.effect_type is not None}
+    hp_cost_risk = (
+        ProduceExamEffectType.ExamStaminaReduceFix in etypes
+        or ProduceExamEffectType.ExamStaminaReduce in etypes
+    )
+    if hp_cost_risk and hp is not None and hp <= 4 and remaining_turns > 1:
+        return False
+
+    # 1. Double-cast next Active card (特製ハツボシエキス): hold for late burst with an Active card in hand
+    if ProduceExamEffectType.ExamCardSearchEffectPlayCountBuff in etypes:
+        return remaining_turns <= 3 and has_active_card
+
+    # 2. Final-turn / late-turn percentage nuke or flat lesson score (おしゃれハーブティー / 初星水)
+    if (
+        ProduceExamEffectType.ExamLessonDependExamReview in etypes
+        or ProduceExamEffectType.ExamLessonDependBlock in etypes
+        or ProduceExamEffectType.ExamLessonDependParameterBuff in etypes
+        or ProduceExamEffectType.ExamLesson in etypes
+    ):
+        return remaining_turns <= 2
+
+    # 3. 絶好調 drinks (スタミナ爆発ドリンク 1T / 初星ブーストエナジー 2T): hold for final burst window
+    if ProduceExamEffectType.ExamParameterBuffMultiplePerTurn in etypes:
+        max_turn = max(
+            (int(e.effect_turn or 1) for e in effects if e.effect_type == ProduceExamEffectType.ExamParameterBuffMultiplePerTurn),
+            default=1,
+        )
+        return remaining_turns <= max(2, max_turn)
+
+    # 4. Multi-turn score multiplier drinks:
+    #    - センブリソーダ (5T + draw enchant): use early/mid so all 5 draw turns trigger!
+    #    - ブーストエキス (3T +30%): hold until final 3 turns!
+    if ProduceExamEffectType.ExamLessonValueMultiple in etypes:
+        if ProduceExamEffectType.ExamCardDraw in etypes or ProduceExamEffectType.ExamStatusEnchant in etypes:
+            return remaining_turns >= 3
+        max_turn = max(
+            (int(e.effect_turn or 3) for e in effects if e.effect_type == ProduceExamEffectType.ExamLessonValueMultiple),
+            default=3,
+        )
+        return remaining_turns <= max_turn
+
+    # 5. Extra playable action (初星ホエイプロテイン): save for mid/late turn with 2+ playable cards
+    if ProduceExamEffectType.ExamPlayableValueAdd in etypes:
+        return remaining_turns <= 4 and playable_count >= 2
+
+    # 6. Pure HP recovery (リカバリドリンク): wait until HP is actually missing
+    if etypes == {ProduceExamEffectType.ExamStaminaRecoverFix}:
+        return (hp is not None and hp <= 12) or remaining_turns <= 2
+
+    # 7. Hand refresh + small heal (ミックススムージー): hold until HP low or late turn
+    if ProduceExamEffectType.ExamHandGraveCountCardDraw in etypes:
+        return (hp is not None and hp <= 14) or remaining_turns <= 2
+
+    # 8. Permanent enchants (厳選初星ティー/ブレンド/マキアート/チャイ), ExtraTurn (初星湯),
+    #    CardGen (初星スペシャル青汁/X), base buffs (ルイボス/コーヒー/ビタミン/漢方/etc.): use early!
+    return True
+
+
 @action('打牌', screenshot_mode='manual')
 def do_cards(
         is_exam: bool,
@@ -143,6 +225,7 @@ def do_cards(
     drink_selected_idx: int = -1 # 此索引指向drinks_list
     drink_retries = 0
     DRINK_MAX_RETRIES = 5
+    drink_hold_cd = Countdown(sec=2.5)
 
     def try_battle_strategy() -> bool:
         if battle_strategy is None:
@@ -173,10 +256,19 @@ def do_cards(
                 if drink_selected_idx < 0 or drink_selected_idx >= len(drinks_list):
                     logger.warning('`drink_selected_idx` dismatches, internal error!')
                 else:
-                    drinks_list.pop(drink_selected_idx)
+                    used_drink = drinks_list.pop(drink_selected_idx)[0]
                     drink_selected_idx = -1 # Reset
                     drink_retries = 0 # 逻辑正常运作，重置drink_retries
-                    logger.info('Used selected drink.')
+                    logger.info('Used selected drink: %s.', used_drink.name)
+                    if (
+                        battle_strategy is not None
+                        and hasattr(battle_strategy, 'notify_double_cast_drink')
+                        and any(
+                            e.effect_type == ProduceExamEffectType.ExamCardSearchEffectPlayCountBuff
+                            for e in get_drink_effects(used_drink.id)
+                        )
+                    ):
+                        battle_strategy.notify_double_cast_drink()
                     sleep(3) # 饮品动画
                     img = device.screenshot()
                     drinks_list = locate_all_drinks_in_3_drink_slots(img)
@@ -198,28 +290,80 @@ def do_cards(
         if enable_drink and drinks_list is None:
             drinks_list = locate_all_drinks_in_3_drink_slots(img)
             logger.info("Matched %d drinks. Detailed: %s", len(drinks_list), str(drinks_list))
-        # 考试时，处理具体的饮料
-        if enable_drink and drinks_list is not None and len(drinks_list) > 0:
-            if drinks_list[0][0].name in Drink.ordinary_drinks_name():
-                # 可以处理第0个饮品
-                drink_selected_idx = 0
-                # 点击
-                device.click(Rect(xywh=drinks_list[drink_selected_idx][1]))
-                # Log
-                logger.info('Click drink %s', drinks_list[0][0].name)
-            else:
-                # Log
-                logger.info('Drink %s cannot be process, skip', drinks_list[0][0].name)
-                # 不可以处理第0个饮品
-                drinks_list.pop(0)
-                drink_retries = 0 # 逻辑正常运作，重置drink_retries
+        # 考试时，按剩余回合 / 体力 / 手牌智能决定是否饮用饮品（避免 Turn 1 浪费核弹/倍伤/回血饮料）
+        if enable_drink and drinks_list is not None and len(drinks_list) > 0 and (
+            not drink_hold_cd.started or drink_hold_cd.expired()
+        ):
+            # 过滤掉无法一键使用的饮品（如需要弹窗选卡的饮品）
+            drinks_list = [
+                pair for pair in drinks_list
+                if pair[0].name in Drink.ordinary_drinks_name()
+            ]
+            if drinks_list:
+                from kaa.tasks.produce.new.play_cards.page import LessonBattleContext
 
-            drink_retries += 1
-            if drink_retries > DRINK_MAX_RETRIES: # 卡死
-                drink_retries = 0
-                drinks_list.pop(drink_selected_idx)
-                logger.warning('Drink processing stuck. Force to pop drink.')
-            continue
+                drink_ctx = LessonBattleContext()
+                cur_turns = drink_ctx.fetch_remaining_turns()
+                cur_hp = drink_ctx.fetch_hp()
+                cur_playable = card_count if card_count > 0 else 3
+                has_active = True
+                # Only scan hand categories if we hold a double-cast Active drink (特製ハツボシエキス)
+                if any(
+                    any(
+                        e.effect_type == ProduceExamEffectType.ExamCardSearchEffectPlayCountBuff
+                        for e in get_drink_effects(pair[0].id)
+                    )
+                    for pair in drinks_list
+                ) and (cur_turns is not None and 1 < cur_turns <= 3):
+                    try:
+                        hand_objs = drink_ctx.fetch_hands() or []
+                        playable_objs = [h for h in hand_objs if h is not None and h.available and h.card is not None]
+                        cur_playable = len(playable_objs)
+                        has_active = any(
+                            h.card.category == 'ProduceCardCategory_ActiveSkill'
+                            for h in playable_objs
+                            if h.card is not None
+                        )
+                    except Exception:
+                        has_active = True
+
+                chosen_idx = -1
+                for idx, (cand_drink, _) in enumerate(drinks_list):
+                    if should_use_drink_now(
+                        cand_drink,
+                        remaining_turns=cur_turns,
+                        hp=cur_hp,
+                        playable_count=cur_playable,
+                        has_active_card=has_active,
+                    ):
+                        chosen_idx = idx
+                        break
+
+                if chosen_idx >= 0:
+                    drink_selected_idx = chosen_idx
+                    device.click(Rect(xywh=drinks_list[drink_selected_idx][1]))
+                    logger.info(
+                        'Click drink %s (T=%s, hp=%s)',
+                        drinks_list[drink_selected_idx][0].name,
+                        cur_turns,
+                        cur_hp,
+                    )
+                    drink_retries += 1
+                    if drink_retries > DRINK_MAX_RETRIES:  # 卡死
+                        drink_retries = 0
+                        drinks_list.pop(drink_selected_idx)
+                        drink_selected_idx = -1
+                        logger.warning('Drink processing stuck. Force to pop drink.')
+                    continue
+                else:
+                    drink_retries = 0
+                    drink_hold_cd.reset().start()
+                    logger.debug(
+                        'Holding drinks %s for optimal turn window (T=%s, hp=%s).',
+                        [d[0].name for d in drinks_list],
+                        cur_turns,
+                        cur_hp,
+                    )
 
         # 更新卡片数量
         if card_count == -1 or detect_card_count_cd.expired():
@@ -247,6 +391,7 @@ def do_cards(
                 sleep(3.5)
                 tries = 0
                 timeout_cd.reset()
+                drink_hold_cd.stop()
                 continue
             if handle_recommended_card(
                 card_count=card_count,

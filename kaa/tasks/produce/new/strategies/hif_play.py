@@ -168,12 +168,12 @@ class HifPlayStrategy(StandardStrategy, HifProduceStrategy):
                 and R.Common.ButtonNext.find()
             )
 
-        # HIF 剧本（选拔赛/正赛）游戏内无万代黄框推荐卡提示，强制使用 ExpertSystemStrategy 打牌
+        # HIF 剧本（选拔赛/正赛）游戏内无万代黄框推荐卡提示，强制使用 V2 ExpertSystemStrategy 打牌
         do_cards(
             True,
             threshold_predicate,
             end_predicate,
-            battle_strategy=ExpertSystemStrategy(),
+            battle_strategy=ExpertSystemStrategy(is_exam=True),
         )
 
         # 推进至中场休息或结算页面（由 ProduceController 接管后续 HIF_ROUND_INTERVAL / PRODUCE_END）
